@@ -384,17 +384,17 @@ PY
 # ---------------------------------------------------------------- capture
 @test "capture with no registered accounts registers live login from email and sets active" {
   keyring_setup
-  make_login shefvbrian20@gmail.com LIVE1
+  make_login carol@example.com LIVE1
   run "$GUARD" accounts capture
   [ "$status" -eq 0 ]
-  [[ "$output" == *"shefvbrian20"* ]]
+  [[ "$output" == *"carol"* ]]
   run "$HELPER" current
   [ "$status" -eq 0 ]
-  [ "$output" = "shefvbrian20" ]
+  [ "$output" = "carol" ]
   run "$HELPER" list
   [ "$status" -eq 0 ]
-  [[ "$output" == *"* shefvbrian20"* ]]
-  [[ "$output" == *"s***@gmail.com"* ]]
+  [[ "$output" == *"* carol"* ]]
+  [[ "$output" == *"c***@example.com"* ]]
   run "$HELPER" verify
   [ "$status" -eq 0 ]
 }
@@ -481,4 +481,36 @@ PY
   [[ "$output" == *'"action": "registered"'* ]]
   [[ "$output" == *'"email": "a***@example.com"'* ]]
   [[ "$output" != *"alice@example.com"* ]]
+}
+
+@test "capture preserves stored email when live oauth_creds lacks id_token" {
+  keyring_setup
+  make_login alice@example.com A1
+  run "$HELPER" add alice
+  [ "$status" -eq 0 ]
+  # simulate refreshed oauth_creds.json without id_token
+  printf '{"access_token":"tok"}\n' > "$AGY_GUARD_GEMINI_DIR/oauth_creds.json"
+  run "$HELPER" capture --json
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"name": "alice"'* ]]
+  [[ "$output" == *'"email": "a***@example.com"'* ]]
+  run "$HELPER" list
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"a***@example.com"* ]]
+}
+
+@test "capture avoids reserved name next and increments cleanly (next-1, next-2)" {
+  keyring_setup
+  make_login next@example.com N1
+  run "$HELPER" capture
+  [ "$status" -eq 0 ]
+  run "$HELPER" current
+  [ "$status" -eq 0 ]
+  [ "$output" = "next-1" ]
+  make_login next@other.example.com N2
+  run "$HELPER" capture
+  [ "$status" -eq 0 ]
+  run "$HELPER" current
+  [ "$status" -eq 0 ]
+  [ "$output" = "next-2" ]
 }
