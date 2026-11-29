@@ -380,3 +380,32 @@ PY
   [[ "$output" == *"a***@example.com"* ]]
   [[ "$output" != *"alice@example.com"* ]]
 }
+
+@test "add/capture work without jetski-standalone-oauth-token (newer CLI layout)" {
+  keyring_setup
+  make_login a@example.com A
+  # newer CLI generations no longer create the standalone token file
+  rm -f "$AGY_GUARD_GEMINI_DIR/jetski-standalone-oauth-token"
+  run "$HELPER" add a
+  [ "$status" -eq 0 ]
+  run "$HELPER" capture
+  [ "$status" -eq 0 ]
+  run "$HELPER" verify
+  [ "$status" -eq 0 ]
+  run "$HELPER" backup --out "$BATS_TEST_TMPDIR/bak.json"
+  [ "$status" -eq 0 ]
+  # switching to a second token-less account must not recreate the file
+  make_login b@example.com B
+  rm -f "$AGY_GUARD_GEMINI_DIR/jetski-standalone-oauth-token"
+  run "$HELPER" add b
+  [ "$status" -eq 0 ]
+  run "$HELPER" use a --force
+  [ "$status" -eq 0 ]
+  [ ! -e "$AGY_GUARD_GEMINI_DIR/jetski-standalone-oauth-token" ]
+  # a stale token file from a legacy login must not survive a switch
+  # to a token-less snapshot (snapshot is authoritative)
+  echo '{"tag":"STALE"}' >"$AGY_GUARD_GEMINI_DIR/jetski-standalone-oauth-token"
+  run "$HELPER" use b --force
+  [ "$status" -eq 0 ]
+  [ ! -e "$AGY_GUARD_GEMINI_DIR/jetski-standalone-oauth-token" ]
+}

@@ -5,9 +5,10 @@ Secrets live in the Secret Service under agy-guard's own attributes;
 metadata (no secrets) lives in ~/.local/state/agy-guard/accounts.json.
 
 Managed live blobs (the CLI's own credential files):
-  ~/.gemini/oauth_creds.json
-  ~/.gemini/jetski-standalone-oauth-token
-  ~/.gemini/google_accounts.json
+  ~/.gemini/oauth_creds.json               (required)
+  ~/.gemini/google_accounts.json           (required)
+  ~/.gemini/jetski-standalone-oauth-token (optional: absent on newer CLI
+  generations; snapshots record its absence, restore/delete skip it)
 plus the one Secret Service item {service: gemini, username: antigravity}.
 
 Exit codes: 0 ok · 1 runtime · 2 usage · 3 secret-store/proxy precondition ·
@@ -34,8 +35,8 @@ DEFAULT_DWELL_S = 30 * 60
 MAX_SWITCHES_PER_24H = 2
 SWITCH_LOG_MAX = 200
 
-LIVE_FILES = ("oauth_creds.json", "jetski-standalone-oauth-token",
-              "google_accounts.json")
+LIVE_FILES = ("oauth_creds.json", "google_accounts.json")
+LIVE_OPTIONAL_FILES = ("jetski-standalone-oauth-token",)
 LIVE_ITEM_ATTRS = {"service": "gemini", "username": "antigravity"}
 # 2 KiB per item keeps every snapshot part well under D-Bus message limits.
 CHUNK = 2048
@@ -329,40 +330,68 @@ def capture_live():
         except OSError as e:
             eprint(f"{APP}: cannot read {p}: {e}")
             sys.exit(1)
+    absent = []
+    for name in LIVE_OPTIONAL_FILES:
+        p = os.path.join(gdir, name)
+        try:
+            with open(p, "rb") as fh:
+                files[name] = _b64e(fh.read())
+        except FileNotFoundError:
+            absent.append(name)
+        except OSError as e:
+            eprint(f"{APP}: cannot read {p}: {e}")
+            sys.exit(1)
     secret = live_secret_read()
     if secret is None:
         eprint(f"{APP}: live keyring item "
               f"{LIVE_ITEM_ATTRS} not found; is anyone logged in?")
         sys.exit(1)
-    return {"files": files, "live_secret_b64": _b64e(secret),
+    snap = {"files": files, "live_secret_b64": _b64e(secret),
             "email": email_of_blob(_b64d(files["oauth_creds.json"]))}
+    if absent:
+        snap["absent"] = sorted(absent)
+    return snap
+
+
+def _write_one_file(gdir, name, raw):
+    """Atomic write of one live file; preserves mode when present."""
+    p = os.path.join(gdir, name)
+    fd, tmp = tempfile.mkstemp(dir=gdir, prefix=name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(raw)
+            fh.flush()
+            os.fsync(fh.fileno())
+        try:
+            st = os.stat(p)
+            os.chmod(tmp, st.st_mode & 0o777)
+        except OSError:
+            os.chmod(tmp, 0o600)
+        os.replace(tmp, p)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def write_live(snap):
     """Write a snapshot into the live location (files + keyring item)."""
     gdir = gemini_dir()
     for name in LIVE_FILES:
-        p = os.path.join(gdir, name)
-        raw = _b64d(snap["files"][name])
-        fd, tmp = tempfile.mkstemp(dir=gdir, prefix=name + ".",
-                                   suffix=".tmp")
-        try:
-            with os.fdopen(fd, "wb") as fh:
-                fh.write(raw)
-                fh.flush()
-                os.fsync(fh.fileno())
+        _write_one_file(gdir, name, _b64d(snap["files"][name]))
+    absent = set(snap.get("absent") or ())
+    for name in LIVE_OPTIONAL_FILES:
+        if name in absent or name not in snap.get("files", {}):
+            # the snapshot is authoritative: a stale file from the previous
+            # live login must not survive the switch
             try:
-                st = os.stat(p)
-                os.chmod(tmp, st.st_mode & 0o777)
-            except OSError:
-                os.chmod(tmp, 0o600)
-            os.replace(tmp, p)
-        except BaseException:
-            try:
-                os.unlink(tmp)
-            except OSError:
+                os.unlink(os.path.join(gdir, name))
+            except FileNotFoundError:
                 pass
-            raise
+            continue
+        _write_one_file(gdir, name, _b64d(snap["files"][name]))
     live_secret_write(_b64d(snap["live_secret_b64"]))
 
 
@@ -704,7 +733,7 @@ def cmd_remove(args):
                        f"is {redact_email(live_email)}; refusing to delete "
                        "another account's live files")
                 return 1
-            for name in LIVE_FILES:
+            for name in LIVE_FILES + LIVE_OPTIONAL_FILES:
                 try:
                     os.unlink(os.path.join(gemini_dir(), name))
                 except OSError:
@@ -751,9 +780,11 @@ def cmd_verify(args):
         try:
             snap = json.loads(raw.decode("utf-8"))
             missing = [f for f in LIVE_FILES if f not in snap.get("files", {})]
-            if missing or "live_secret_b64" not in snap:
+            unexpected = [f for f in LIVE_OPTIONAL_FILES
+                          if f in (snap.get("absent") or []) and f in snap.get("files", {})]
+            if missing or unexpected or "live_secret_b64" not in snap:
                 problems.append(f"'{name}': snapshot incomplete "
-                                f"(missing {missing})")
+                                f"(missing {missing + unexpected})")
             elif snap.get("email") != a.get("email"):
                 problems.append(f"'{name}': snapshot email "
                                 f"({redact_email(snap.get('email'))}) != "
