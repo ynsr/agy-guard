@@ -1023,9 +1023,55 @@ def cmd_prompt(_args):
 
 
 # ---------------------------------------------------------------- main
+EPILOG = """\
+suggested order:
+  1. add <name>      register the CURRENT live login
+  2. list / current  check what is registered and active
+  3. capture         re-snapshot after the live login changes
+  4. verify          check snapshot integrity and proxy reachability
+  5. use <name|next> switch the live login when quota is hit
+  6. mark / quota-hit / disabled-hit  record account state
+  7. backup --out FILE / restore FILE  move snapshots between machines
+
+examples:
+  agy-guard accounts add main
+  agy-guard accounts list
+  agy-guard accounts current
+  agy-guard accounts capture
+  agy-guard accounts verify
+  agy-guard accounts use next
+  agy-guard accounts use work --force
+  agy-guard accounts mark main exhausted --until 2026-12-01T00:00:00Z
+  agy-guard accounts quota-hit --reset-hint 2026-12-01T00:00:00Z
+  agy-guard accounts backup --out /tmp/accts.json
+  agy-guard accounts restore /tmp/accts.json
+  agy-guard accounts prompt"""
+
+
+CMD_HELP = {
+    "list": "show registered accounts, state and reset hints (* = active)",
+    "current": "print the active account name",
+    "add": "register the CURRENT live login as <name> (snapshot only)",
+    "capture": "re-snapshot the live login into the active entry",
+    "use": "switch the live login (30-min dwell unless --force)",
+    "mark": "set account state ok|exhausted|disabled (--ack clears a halt)",
+    "remove": "delete a snapshot (--purge also wipes live files)",
+    "verify": "check snapshot integrity, identity, perms and proxy",
+    "backup": "write a credential bundle (plaintext, mode 0600)",
+    "restore": "restore snapshots from a bundle file",
+    "classify": "classify CLI error text from stdin (quota/auth/disabled)",
+    "launch-decide": "pre-launch check: proceed, ask, switch or halt (JSON)",
+    "quota-hit": "mark the active account exhausted after a quota error",
+    "disabled-hit": "mark the active account disabled (halts rotation)",
+    "prompt": "print the active account name (cheap, for shell prompts)",
+}
+
+
 def build_parser():
     p = argparse.ArgumentParser(prog="agy-guard accounts",
-                                description="multi-account snapshots for agy")
+                                description="multi-account snapshots for agy",
+                                epilog=EPILOG,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--quiet", "-q", action="store_true")
     p.add_argument("--json", action="store_true")
     p.add_argument("--dry-run", action="store_true")
@@ -1035,7 +1081,8 @@ def build_parser():
     for name in ("list", "current", "add", "capture", "use", "mark",
                  "remove", "verify", "backup", "restore", "classify",
                  "launch-decide", "quota-hit", "disabled-hit", "prompt"):
-        s = sub.add_parser(name)
+        s = sub.add_parser(name, help=CMD_HELP[name],
+                           description=CMD_HELP[name])
         s.add_argument("--quiet", "-q", action="store_true")
         s.add_argument("--json", action="store_true")
         s.add_argument("--dry-run", action="store_true")
