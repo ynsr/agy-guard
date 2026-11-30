@@ -50,12 +50,19 @@
 #          readable result), --dry-run (restore/remove/backup), --force (use).
 #          `--` forces CLI pass-through if the CLI ever gains an `accounts`
 #          subcommand of its own.
+# Every real CLI execution is appended (best-effort, never failing the launch)
+# to the launch log: one line "<UTC-ts> agy <shell-quoted args>", rotated at
+# AGY_GUARD_LAUNCH_LOG_MAX_BYTES (default 1 MiB, 0 disables) keeping one
+# backup generation (<log>.1).
 #
 # Environment: ANTIGRAVITY_PROXY (default http://127.0.0.1:10808),
 # ANTIGRAVITY_CLI_BIN (real CLI path), AGY_GUARD_PROBE_URL (probe endpoint),
 # AGY_GUARD_STATE_DIR (default ~/.local/state/agy-guard),
 # AGY_GUARD_GEMINI_DIR (default ~/.gemini),
-# AGY_GUARD_DEFAULT_ENDPOINT / AGY_GUARD_DEFAULT_MODEL (defaults for `start --defaults`).
+# AGY_GUARD_DEFAULT_ENDPOINT / AGY_GUARD_DEFAULT_MODEL (defaults for `start --defaults`),
+# AGY_GUARD_LAUNCH_LOG (launch log path; default
+# ${XDG_STATE_HOME:-$HOME/.local/state}/agy-guard/launches.log; empty disables),
+# AGY_GUARD_LAUNCH_LOG_MAX_BYTES (rotation size cap; default 1048576, 0 disables).
 #
 # Exit codes: 0 success · 1 runtime error · 2 usage error · 3 proxy/precondition
 #             failure (refused to run without a working tunnel) ·
@@ -262,6 +269,38 @@ assert_proxy_ok() {
     2*|3*) ;;
     *) die_net "proxy $p cannot reach Google (probe returned HTTP ${code:-000})" ;;
   esac
+}
+
+# ---------------------------------------------------------------- launch log
+# Best-effort record of every real CLI execution (launcher, start, trace):
+# one line per run: "<UTC-ts> agy <shell-quoted args>", rotated at
+# AGY_GUARD_LAUNCH_LOG_MAX_BYTES keeping one backup generation. Default
+# ${XDG_STATE_HOME:-$HOME/.local/state}/agy-guard/launches.log; override with
+# AGY_GUARD_LAUNCH_LOG (empty disables). Failures never fail the launch.
+log_launch() {
+  # ${VAR-word} (no colon): unset -> default, set-but-empty -> empty -> disabled.
+  local dest="${AGY_GUARD_LAUNCH_LOG-${XDG_STATE_HOME:-$HOME/.local/state}/agy-guard/launches.log}"
+  [ -n "$dest" ] || return 0
+  mkdir -p "$(dirname "$dest")" 2>/dev/null || return 0
+  # size cap with one backup generation ($dest.1); best-effort like the rest.
+  # AGY_GUARD_LAUNCH_LOG_MAX_BYTES (default 1048576, 0 disables rotation,
+  # garbage falls back to the default). Concurrent runs may race the mv and
+  # lose lines — accepted, the log is observability, not accounting.
+  local max="${AGY_GUARD_LAUNCH_LOG_MAX_BYTES-1048576}" size=0
+  case "$max" in ''|*[!0-9]*) max=1048576 ;; esac
+  if [ "$max" -gt 0 ] && [ -f "$dest" ]; then
+    size=$(stat -c '%s' "$dest" 2>/dev/null || printf '0')
+    case "$size" in ''|*[!0-9]*) size=0 ;; esac
+    { [ "$size" -ge "$max" ] 2>/dev/null && mv -f "$dest" "$dest.1" 2>/dev/null; } || true
+  fi
+  touch "$dest" 2>/dev/null || return 0
+  chmod 600 "$dest" 2>/dev/null || true
+  {
+    printf '%s agy' "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || printf '?')"
+    local _a; for _a in "$@"; do printf ' %q' "$_a"; done
+    printf '\n'
+  } >>"$dest" 2>/dev/null || true
+  return 0
 }
 
 # ---------------------------------------------------------------- trace
@@ -584,6 +623,7 @@ PY
     return 0
   }
 
+  log_launch "${cli_args[@]+"${cli_args[@]}"}"
   "$REAL" "${cli_args[@]+"${cli_args[@]}"}"; child_rc=$?
 
   stop_logger
@@ -693,6 +733,7 @@ sys.exit(0 if isinstance(data, dict) and bool(data.get("modelProvider")) else 1)
   fi
 
   say "agy-guard: starting agy with temporary endpoint $endpoint (model: $model)" >&2
+  log_launch --model "$model" "${cli_args[@]+"${cli_args[@]}"}"
   exec "$REAL" --model "$model" "${cli_args[@]+"${cli_args[@]}"}"
 }
 
@@ -836,6 +877,8 @@ export NO_PROXY="$BYPASS"   no_proxy="$BYPASS"
 
 # Non-interactive runs capture stdout/stderr via tee for error classification;
 # interactive TTY sessions exec directly so isatty(1)/isatty(2) stay true.
+log_launch "$@"
+
 if [ ! -t 0 ] || [ ! -t 1 ]; then
   tmp_out="$(mktemp "${TMPDIR:-/tmp}/agy-guard-out.XXXXXX")"
   tmp_err="$(mktemp "${TMPDIR:-/tmp}/agy-guard-err.XXXXXX")"

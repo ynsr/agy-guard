@@ -29,6 +29,14 @@ Called with any CLI argument (or none), `agy-guard` / `agy`:
    `NO_PROXY=localhost,127.0.0.1,::1`, then `exec`s the CLI with **all original
    arguments untouched**.
 
+Every real CLI execution is also appended (best-effort, never failing the
+launch) to the launch log — `AGY_GUARD_LAUNCH_LOG`, default
+`${XDG_STATE_HOME:-$HOME/.local/state}/agy-guard/launches.log` (empty disables).
+One line per run: `<UTC-timestamp> agy <shell-quoted args>` (new files created
+`0600`; arguments are logged verbatim, so avoid passing raw secrets on the
+command line). The log rotates at `AGY_GUARD_LAUNCH_LOG_MAX_BYTES` (default
+1 MiB, `0` disables), keeping one backup generation (`launches.log.1`).
+
 There is deliberately **no flag or environment variable that skips the checks**
 or falls back to a direct connection.
 

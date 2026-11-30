@@ -87,6 +87,113 @@ EOF
   [[ "$output" == *"ARGS: restore"* ]]
 }
 
+@test "launcher appends each invocation with args to the launch log" {
+  LOG="$BATS_TEST_TMPDIR/launches.log"
+  export AGY_GUARD_LAUNCH_LOG="$LOG"
+  run "$GUARD" models --effort high
+  [ "$status" -eq 0 ]
+  run "$GUARD" -h
+  [ "$status" -eq 0 ]
+  [ -f "$LOG" ]
+  [ "$(wc -l <"$LOG")" -eq 2 ]
+  grep -q "agy models --effort high" "$LOG"
+  grep -q "agy -h" "$LOG"
+  stat -c '%a' "$LOG" | grep -qx '600'
+}
+
+@test "empty AGY_GUARD_LAUNCH_LOG disables the launch log" {
+  export AGY_GUARD_LAUNCH_LOG=""
+  run "$GUARD" models
+  [ "$status" -eq 0 ]
+  [ ! -e "${XDG_STATE_HOME:-$HOME/.local/state}/agy-guard/launches.log" ]
+}
+
+@test "unwritable AGY_GUARD_LAUNCH_LOG never fails the launch" {
+  export AGY_GUARD_LAUNCH_LOG="/proc/agy-guard-nope/launches.log"
+  run "$GUARD" models
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ARGS: models"* ]]
+}
+
+@test "start and trace log the executed CLI command" {
+  LOG="$BATS_TEST_TMPDIR/sub.log"
+  export AGY_GUARD_LAUNCH_LOG="$LOG"
+  run "$GUARD" start --endpoint http://localhost:11434 --model m -p "hi there"
+  [ "$status" -eq 0 ]
+  grep -qF "agy --model m -p hi\\ there" "$LOG"
+  TLOG="$BATS_TEST_TMPDIR/st.jsonl"
+  run "$GUARD" trace --log-file "$TLOG" -- models
+  [ "$status" -eq 0 ]
+  grep -q "agy models" "$LOG"
+  [ "$(wc -l <"$LOG")" -eq 2 ]
+}
+
+@test "launcher logs to the default state path when unset" {
+  unset AGY_GUARD_LAUNCH_LOG
+  run "$GUARD" models
+  [ "$status" -eq 0 ]
+  grep -q "agy models" "$HOME/.local/state/agy-guard/launches.log"
+}
+
+@test "start never logs the --api-key value" {
+  LOG="$BATS_TEST_TMPDIR/key.log"
+  export AGY_GUARD_LAUNCH_LOG="$LOG"
+  run "$GUARD" start --endpoint http://localhost:11434 --model m --api-key "super-secret-key"
+  [ "$status" -eq 0 ]
+  grep -q "agy --model m" "$LOG"
+  ! grep -q "super-secret-key" "$LOG"
+}
+
+@test "refused launches leave no log line" {
+  LOG="$BATS_TEST_TMPDIR/refused.log"
+  export AGY_GUARD_LAUNCH_LOG="$LOG"
+  ANTIGRAVITY_PROXY="http://127.0.0.1:9" run "$GUARD" models
+  [ "$status" -eq 3 ]
+  [ ! -e "$LOG" ]
+}
+
+@test "XDG_STATE_HOME overrides the default log location" {
+  unset AGY_GUARD_LAUNCH_LOG
+  export XDG_STATE_HOME="$BATS_TEST_TMPDIR/xdg"
+  run "$GUARD" models
+  [ "$status" -eq 0 ]
+  grep -q "agy models" "$XDG_STATE_HOME/agy-guard/launches.log"
+}
+
+@test "launch log rotates at the size cap, keeping one backup" {
+  LOG="$BATS_TEST_TMPDIR/rot.log"
+  export AGY_GUARD_LAUNCH_LOG="$LOG" AGY_GUARD_LAUNCH_LOG_MAX_BYTES=50
+  run "$GUARD" models --effort high
+  [ "$status" -eq 0 ]
+  run "$GUARD" models --effort high
+  [ "$status" -eq 0 ]
+  run "$GUARD" models --effort high
+  [ "$status" -eq 0 ]
+  [ -f "$LOG" ] && [ -f "$LOG.1" ]
+  grep -q "agy models --effort high" "$LOG"
+  grep -q "agy models --effort high" "$LOG.1"
+  stat -c '%a' "$LOG" | grep -qx '600'
+}
+
+@test "AGY_GUARD_LAUNCH_LOG_MAX_BYTES=0 disables rotation" {
+  LOG="$BATS_TEST_TMPDIR/norot.log"
+  export AGY_GUARD_LAUNCH_LOG="$LOG" AGY_GUARD_LAUNCH_LOG_MAX_BYTES=0
+  run "$GUARD" models
+  [ "$status" -eq 0 ]
+  run "$GUARD" models
+  [ "$status" -eq 0 ]
+  [ -f "$LOG" ] && [ ! -e "$LOG.1" ]
+  [ "$(wc -l <"$LOG")" -eq 2 ]
+}
+
+@test "garbage AGY_GUARD_LAUNCH_LOG_MAX_BYTES falls back to the default" {
+  LOG="$BATS_TEST_TMPDIR/garbage.log"
+  export AGY_GUARD_LAUNCH_LOG="$LOG" AGY_GUARD_LAUNCH_LOG_MAX_BYTES="huge"
+  run "$GUARD" models
+  [ "$status" -eq 0 ]
+  [ -f "$LOG" ] && [ ! -e "$LOG.1" ]
+}
+
 @test "launcher exports the proxy environment for the CLI" {
   run "$GUARD" anything
   [ "$status" -eq 0 ]
