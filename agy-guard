@@ -1018,12 +1018,12 @@ fi
 if [ -z "${CHAIN_URL:-}" ]; then
   exec "$REAL" "$@"
 fi
-  trap 'chain_cleanup' EXIT
-  trap 'chain_cleanup; exit 143' TERM
-  trap 'chain_cleanup; exit 130' INT
+trap 'chain_cleanup' EXIT
+trap 'chain_cleanup; exit 143' TERM
+trap 'chain_cleanup; exit 130' INT
 "$REAL" "$@"; cli_rc=$?
-  trap - EXIT INT TERM
-  chain_cleanup
+trap - EXIT INT TERM
+chain_cleanup
 exit "$cli_rc"
 
 # Unreachable end anchor for launcher_fingerprint()/install.sh is_ours().
