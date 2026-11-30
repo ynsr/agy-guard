@@ -3,7 +3,7 @@
 Fail-closed proxy launcher and repair tool for the **Antigravity CLI** (`agy`).
 
 Every Antigravity CLI invocation must leave the machine through the local proxy
-(`http://127.0.0.1:10808` by default). Running it with a direct connection
+(`http://127.0.0.1:20170` by default). Running it with a direct connection
 risks an account ban, so `agy-guard` refuses to start at all when the tunnel is
 not usable — instead of quietly running the CLI outside it. It also carries the
 repair path for the two ways the guard can get lost: the CLI's own installer
@@ -26,8 +26,9 @@ Called with any CLI argument (or none), `agy-guard` / `agy`:
 4. sends one real request through the proxy to Google and requires a 2xx/3xx
    (retried once, 15 s each — the tunnel is sometimes slow; exit 3 on failure);
 5. exports `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` (and lowercase forms) plus
-   `NO_PROXY=localhost,127.0.0.1,::1`, then `exec`s the CLI with **all original
-   arguments untouched**.
+   `NO_PROXY=localhost,127.0.0.1,::1`, then runs the CLI with **all original
+   arguments untouched** (via `exec` when the domain logger is bypassed, as a
+   supervised child otherwise so the logger is stopped afterwards).
 
 Every real CLI execution is also appended (best-effort, never failing the
 launch) to the launch log — `AGY_GUARD_LAUNCH_LOG`, default
@@ -36,6 +37,14 @@ One line per run: `<UTC-timestamp> agy <shell-quoted args>` (new files created
 `0600`; arguments are logged verbatim, so avoid passing raw secrets on the
 command line). The log rotates at `AGY_GUARD_LAUNCH_LOG_MAX_BYTES` (default
 1 MiB, `0` disables), keeping one backup generation (`launches.log.1`).
+
+Every execution is additionally chained through a small logging proxy that
+appends each dialled domain to `AGY_GUARD_DOMAINS_LOG` (default
+`${XDG_STATE_HOME:-$HOME/.local/state}/agy-guard/domains.log`; empty disables,
+new files `0600`) before forwarding to the proxy — the always-on counterpart to
+`agy-guard trace`, without per-run summaries. Set `AGY_GUARD_TRACE=0` to bypass
+only this logging hop. This logging is best-effort observability: a logger that
+fails to start warns on stderr and the launch continues through the proxy.
 
 There is deliberately **no flag or environment variable that skips the checks**
 or falls back to a direct connection.

@@ -792,7 +792,7 @@ def cmd_verify(args):
         except (ValueError, KeyError) as e:
             problems.append(f"'{name}': snapshot undecodable: {e}")
     # proxy: TCP-reachable check only (no egress probe — verify is offline)
-    proxy = os.environ.get("ANTIGRAVITY_PROXY", "http://127.0.0.1:10808")
+    proxy = os.environ.get("ANTIGRAVITY_PROXY", "http://127.0.0.1:20170")
     m = re.match(r"https?://([^/:]+):(\d+)", proxy)
     if not m:
         problems.append(f"proxy URL is not http(s): {proxy}")

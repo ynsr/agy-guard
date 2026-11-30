@@ -53,16 +53,22 @@
 # Every real CLI execution is appended (best-effort, never failing the launch)
 # to the launch log: one line "<UTC-ts> agy <shell-quoted args>", rotated at
 # AGY_GUARD_LAUNCH_LOG_MAX_BYTES (default 1 MiB, 0 disables) keeping one
-# backup generation (<log>.1).
+# backup generation (<log>.1). Every execution is also chained through a
+# logging proxy that appends dialled domains to AGY_GUARD_DOMAINS_LOG
+# (best-effort; AGY_GUARD_TRACE=0 or an empty domains path bypasses only the
+# logger, never the proxy gate).
 #
-# Environment: ANTIGRAVITY_PROXY (default http://127.0.0.1:10808),
+# Environment: ANTIGRAVITY_PROXY (default http://127.0.0.1:20170),
 # ANTIGRAVITY_CLI_BIN (real CLI path), AGY_GUARD_PROBE_URL (probe endpoint),
 # AGY_GUARD_STATE_DIR (default ~/.local/state/agy-guard),
 # AGY_GUARD_GEMINI_DIR (default ~/.gemini),
 # AGY_GUARD_DEFAULT_ENDPOINT / AGY_GUARD_DEFAULT_MODEL (defaults for `start --defaults`),
 # AGY_GUARD_LAUNCH_LOG (launch log path; default
 # ${XDG_STATE_HOME:-$HOME/.local/state}/agy-guard/launches.log; empty disables),
-# AGY_GUARD_LAUNCH_LOG_MAX_BYTES (rotation size cap; default 1048576, 0 disables).
+# AGY_GUARD_LAUNCH_LOG_MAX_BYTES (rotation size cap; default 1048576, 0 disables),
+# AGY_GUARD_DOMAINS_LOG (always-on domain log path; default
+# ${XDG_STATE_HOME:-$HOME/.local/state}/agy-guard/domains.log; empty disables),
+# AGY_GUARD_TRACE (0 bypasses the domain-logging proxy hop only; default on).
 #
 # Exit codes: 0 success · 1 runtime error · 2 usage error · 3 proxy/precondition
 #             failure (refused to run without a working tunnel) ·
@@ -77,7 +83,7 @@ INSTALLED="$HOME/.local/bin/agy"
 RC_FILES="$HOME/.bashrc $HOME/.zshrc $HOME/.bash_profile $HOME/.profile"
 REAL="${ANTIGRAVITY_CLI_BIN:-$HOME/.local/share/antigravity-cli/agy}"
 ACCOUNTS_HELPER="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/agy-accounts"
-PROXY="${ANTIGRAVITY_PROXY:-http://127.0.0.1:10808}"
+PROXY="${ANTIGRAVITY_PROXY:-http://127.0.0.1:20170}"
 PROBE_URL="${AGY_GUARD_PROBE_URL:-https://www.google.com/generate_204}"
 BYPASS="localhost,127.0.0.1,::1"
 QUIET=0
@@ -307,46 +313,14 @@ log_launch() {
 # Runs the CLI as a child with HTTP(S)_PROXY pointed at a chained logging proxy
 # that forwards to the real proxy, so every CONNECT/absolute-URI host the CLI
 # asks for is recorded while traffic still leaves through the tunnel.
-do_trace() {
-  local log_file="" summary_file="" upstream="$PROXY"
-  local -a cli_args=()
-
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --log-file) [ $# -ge 2 ] || die_usage "--log-file needs a path"; log_file="$2"; shift 2 ;;
-      --summary) [ $# -ge 2 ] || die_usage "--summary needs a path"; summary_file="$2"; shift 2 ;;
-      --upstream) [ $# -ge 2 ] || die_usage "--upstream needs a URL"; upstream="$2"; shift 2 ;;
-      --json) JSON=1; shift ;;
-      --quiet|-q) QUIET=1; shift ;;
-      --) shift; cli_args+=("$@"); break ;;
-      -*) die_usage "unknown option for trace: $1" ;;
-      *) cli_args+=("$1"); shift ;;
-    esac
-  done
-
-  [ -n "$log_file" ] || log_file="${XDG_STATE_HOME:-$HOME/.local/state}/agy-guard/trace-$(date -u +%Y%m%dT%H%M%SZ).jsonl"
-  [ -n "$summary_file" ] || summary_file="${log_file%.jsonl}.summary.json"
-  local direct_file="$log_file.direct.jsonl"
-  mkdir -p "$(dirname "$log_file")" "$(dirname "$summary_file")" || { err "cannot create log directory"; exit 1; }
-  [ -x "$REAL" ] || { err "CLI binary not found or not executable: $REAL"; exit 1; }
-
-  # the upstream path itself must be a working proxied path (fail closed)
-  command -v assert_proxy_ok >/dev/null 2>&1 || { err "internal error: proxy gate missing"; exit 1; }
-  assert_proxy_ok "$upstream"
-
-  local py port_file proxy_url trace_pid child_rc=0 watch_pid="" TRACE_INT=0 LOGGER_STOPPED=0
-  py="$(mktemp "${TMPDIR:-/tmp}/agy-guard-trace.XXXXXX.py")"
-  port_file="$(mktemp "${TMPDIR:-/tmp}/agy-guard-port.XXXXXX")"
-  cleanup_trace() {
-    [ -n "${watch_pid:-}" ] && kill "$watch_pid" 2>/dev/null
-    [ -n "${trace_pid:-}" ] && kill "$trace_pid" 2>/dev/null
-    rm -f "${py:-}" "${port_file:-}"
-  }
-  trap cleanup_trace EXIT
-  trap 'TRACE_INT=1' INT
-  trap 'stop_logger; exit 143' TERM
-
-  cat >"$py" <<'PY'
+# Chain-logger core shared by `trace` and the always-on launcher path. The
+# python proxy (embedded heredoc below) appends one JSONL line per dialled host
+# and forwards everything to the upstream proxy. Spawn sets CHAIN_URL,
+# CHAIN_PID, CHAIN_PY, CHAIN_PORT_FILE; stop terminates it. Watchdog + summary
+# reporting stay inline in do_trace (per-run deep dives only).
+write_chain_proxy_py() {
+  # args: dest-file. Writes the embedded chained logging proxy (stdlib only).
+  cat >"$1" <<'PY'
 #!/usr/bin/env python3
 """Chained logging proxy for `agy-guard trace` (stdlib only).
 
@@ -511,12 +485,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--upstream", required=True)
     ap.add_argument("--log", required=True)
-    ap.add_argument("--summary", required=True)
+    ap.add_argument("--summary", default="")
     ap.add_argument("--direct-file", required=True)
     ap.add_argument("--port-file", required=True)
     ap.add_argument("--quiet", action="store_true")
-    a = ap.parse_args()
 
+    a = ap.parse_args()
     u = urlsplit(a.upstream)
     log = Log(a.log, a.direct_file)
     server = Server(("127.0.0.1", 0), Handler)
@@ -538,12 +512,13 @@ def main():
             "domains": sorted(log.entries.values(), key=lambda e: (e["host"], e["port"])),
             "direct_connections": log.direct_peers(),
         }
-        try:
-            with open(a.summary, "w", encoding="utf-8") as fh:
-                json.dump(payload, fh, indent=2)
-                fh.write("\n")
-        except OSError:
-            pass
+        if a.summary:
+            try:
+                with open(a.summary, "w", encoding="utf-8") as fh:
+                    json.dump(payload, fh, indent=2)
+                    fh.write("\n")
+            except OSError:
+                pass
         if not a.quiet:
             rows = payload["domains"]
             sys.stderr.write("\n  %-46s %-6s %-8s %s\n" % ("DOMAIN", "PORT", "KIND", "COUNT"))
@@ -567,23 +542,110 @@ def main():
 if __name__ == "__main__":
     main()
 PY
+}
 
-  local py_quiet=""
-  [ "$QUIET" -eq 1 ] && py_quiet="--quiet"
+do_trace_spawn() {
+  # args: upstream log_file summary_file direct_file. Shared spawn used by
+  # do_trace; on failure exits 1 (trace is an explicit diagnostic).
+  chain_spawn "$@" || { err "logging proxy failed to start"; exit 1; }
+  proxy_url="$CHAIN_URL"; trace_pid="$CHAIN_PID"
+  py="$CHAIN_PY"; port_file="$CHAIN_PORT_FILE"
+}
+
+chain_spawn() {
+  # args: upstream log_file summary_file direct_file
+  local upstream="$1" log_file="$2" summary_file="$3" direct_file="$4"
+  local py port_file i=0
+  py="$(mktemp "${TMPDIR:-/tmp}/agy-guard-trace.XXXXXX.py")" || return 1
+  port_file="$(mktemp "${TMPDIR:-/tmp}/agy-guard-port.XXXXXX")" || { rm -f "$py"; return 1; }
+  write_chain_proxy_py "$py" || { rm -f "$py" "$port_file"; return 1; }
+  # trace passes a summary file and honors --quiet; the always-on path passes
+  # an empty summary and always stays quiet.
+  local py_quiet="--quiet"
+  [ -n "$summary_file" ] && [ "${QUIET:-0}" -eq 0 ] && py_quiet=""
   python3 "$py" --upstream "$upstream" --log "$log_file" --summary "$summary_file" \
     --direct-file "$direct_file" --port-file "$port_file" $py_quiet 2>/dev/null &
-  trace_pid=$!
-
-  local i=0
+  CHAIN_PID=$!
   while [ ! -s "$port_file" ]; do
     i=$((i + 1))
-    if [ "$i" -gt 100 ] || ! kill -0 "$trace_pid" 2>/dev/null; then
-      err "logging proxy failed to start"
-      exit 1
+    if [ "$i" -gt 100 ] || ! kill -0 "$CHAIN_PID" 2>/dev/null; then
+      kill "$CHAIN_PID" 2>/dev/null; rm -f "$py" "$port_file"
+      CHAIN_PID=""; return 1
     fi
     sleep 0.05
   done
-  proxy_url="http://127.0.0.1:$(cat "$port_file")"
+  CHAIN_URL="http://127.0.0.1:$(cat "$port_file")"
+  CHAIN_PY="$py"; CHAIN_PORT_FILE="$port_file"
+  return 0
+}
+
+stop_chain_logger() {
+  [ -n "${CHAIN_PID:-}" ] && kill -TERM "${CHAIN_PID:-}" 2>/dev/null
+  [ -n "${CHAIN_PID:-}" ] && wait "${CHAIN_PID:-}" 2>/dev/null
+  CHAIN_PID=""
+  rm -f "${CHAIN_PY:-}" "${CHAIN_PORT_FILE:-}"
+  return 0
+}
+
+# Always-on domain log for the default launcher path. Best-effort: opt-out via
+# AGY_GUARD_TRACE=0 (or empty domains path), failure warns and continues direct
+# through $PROXY. Sets CHAIN_URL (or leaves it empty on bypass/failure).
+maybe_chain_log() {
+  CHAIN_URL=""
+  [ "${AGY_GUARD_TRACE-1}" = "0" ] && return 0
+  local domains_log="${AGY_GUARD_DOMAINS_LOG-${XDG_STATE_HOME:-$HOME/.local/state}/agy-guard/domains.log}"
+  [ -n "$domains_log" ] || return 0
+  mkdir -p "$(dirname "$domains_log")" 2>/dev/null || return 0
+  touch "$domains_log" 2>/dev/null || return 0
+  chmod 600 "$domains_log" 2>/dev/null || true
+  # The always-on path runs no leak watchdog, so the logger never writes the
+  # direct-connections file: point it at /dev/null to avoid littering a
+  # "$domains_log.direct.jsonl" sidecar next to the real log.
+  if ! chain_spawn "$PROXY" "$domains_log" "" /dev/null; then
+    err "agy-guard: domain logger failed to start — continuing without per-domain logging"
+    return 0
+  fi
+  return 0
+}
+
+do_trace() {
+  local log_file="" summary_file="" upstream="$PROXY"
+  local -a cli_args=()
+
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --log-file) [ $# -ge 2 ] || die_usage "--log-file needs a path"; log_file="$2"; shift 2 ;;
+      --summary) [ $# -ge 2 ] || die_usage "--summary needs a path"; summary_file="$2"; shift 2 ;;
+      --upstream) [ $# -ge 2 ] || die_usage "--upstream needs a URL"; upstream="$2"; shift 2 ;;
+      --json) JSON=1; shift ;;
+      --quiet|-q) QUIET=1; shift ;;
+      --) shift; cli_args+=("$@"); break ;;
+      -*) die_usage "unknown option for trace: $1" ;;
+      *) cli_args+=("$1"); shift ;;
+    esac
+  done
+
+  [ -n "$log_file" ] || log_file="${XDG_STATE_HOME:-$HOME/.local/state}/agy-guard/trace-$(date -u +%Y%m%dT%H%M%SZ).jsonl"
+  [ -n "$summary_file" ] || summary_file="${log_file%.jsonl}.summary.json"
+  local direct_file="$log_file.direct.jsonl"
+  mkdir -p "$(dirname "$log_file")" "$(dirname "$summary_file")" || { err "cannot create log directory"; exit 1; }
+  [ -x "$REAL" ] || { err "CLI binary not found or not executable: $REAL"; exit 1; }
+
+  # the upstream path itself must be a working proxied path (fail closed)
+  command -v assert_proxy_ok >/dev/null 2>&1 || { err "internal error: proxy gate missing"; exit 1; }
+  assert_proxy_ok "$upstream"
+
+  local proxy_url trace_pid py port_file child_rc=0 watch_pid="" TRACE_INT=0 LOGGER_STOPPED=0
+  cleanup_trace() {
+    [ -n "${watch_pid:-}" ] && kill "$watch_pid" 2>/dev/null
+    CHAIN_PID="$trace_pid" CHAIN_PY="$py" CHAIN_PORT_FILE="$port_file"
+    stop_chain_logger
+  }
+  trap cleanup_trace EXIT
+  trap 'TRACE_INT=1' INT
+  trap 'stop_logger; exit 143' TERM
+
+  do_trace_spawn "$upstream" "$log_file" "$summary_file" "$direct_file"
 
   # leak watchdog: sample the CLI's socket table for non-loopback peers
   (
@@ -719,10 +781,19 @@ sys.exit(0 if isinstance(data, dict) and bool(data.get("modelProvider")) else 1)
 
   assert_proxy_ok "$PROXY"
 
-  export HTTP_PROXY="$PROXY"  http_proxy="$PROXY"
-  export HTTPS_PROXY="$PROXY" https_proxy="$PROXY"
-  export ALL_PROXY="$PROXY"   all_proxy="$PROXY"
-  export NO_PROXY="$BYPASS"   no_proxy="$BYPASS"
+  # start sessions join the same always-on domain log (honors AGY_GUARD_TRACE=0).
+  chain_cleanup() { :; }  # replaced with the logger stop when chaining starts
+  maybe_chain_log
+  if [ -n "${CHAIN_URL:-}" ]; then
+    export HTTP_PROXY="$CHAIN_URL"  http_proxy="$CHAIN_URL"
+    export HTTPS_PROXY="$CHAIN_URL" https_proxy="$CHAIN_URL"
+    export ALL_PROXY="$CHAIN_URL"   all_proxy="$CHAIN_URL"
+    chain_cleanup() { stop_chain_logger; }
+  else
+    export HTTP_PROXY="$PROXY"  http_proxy="$PROXY"
+    export HTTPS_PROXY="$PROXY" https_proxy="$PROXY"
+    export ALL_PROXY="$PROXY"   all_proxy="$PROXY"
+  fi
   export AGY_LLM_GATEWAY_URL="$endpoint"
   export AGY_LLM_GATEWAY_WIRE_PROTOCOL="openai"
   export AGY_LLM_GATEWAY_MODELS="$model"
@@ -731,10 +802,20 @@ sys.exit(0 if isinstance(data, dict) and bool(data.get("modelProvider")) else 1)
   else
     unset AGY_LLM_GATEWAY_API_KEY
   fi
+  export NO_PROXY="$BYPASS"   no_proxy="$BYPASS"
 
   say "agy-guard: starting agy with temporary endpoint $endpoint (model: $model)" >&2
   log_launch --model "$model" "${cli_args[@]+"${cli_args[@]}"}"
-  exec "$REAL" --model "$model" "${cli_args[@]+"${cli_args[@]}"}"
+  if [ -z "${CHAIN_URL:-}" ]; then
+    exec "$REAL" --model "$model" "${cli_args[@]+"${cli_args[@]}"}"
+  fi
+  trap 'chain_cleanup' EXIT
+  trap 'chain_cleanup; exit 143' TERM
+  trap 'chain_cleanup; exit 130' INT
+  "$REAL" --model "$model" "${cli_args[@]+"${cli_args[@]}"}"; cli_rc=$?
+  trap - EXIT INT TERM
+  chain_cleanup
+  exit "$cli_rc"
 }
 
 # ---------------------------------------------------------------- dispatch
@@ -869,10 +950,21 @@ done
 set -- "${CLI_ARGS[@]}"
 maybe_account_assist "$@"
 
-# 3) hand the proxied environment to the CLI and everything it spawns
-export HTTP_PROXY="$PROXY"  http_proxy="$PROXY"
-export HTTPS_PROXY="$PROXY" https_proxy="$PROXY"
-export ALL_PROXY="$PROXY"   all_proxy="$PROXY"
+# 3) always-on domain log: chain the CLI through a logging proxy that forwards
+#    to $PROXY. Opt out with AGY_GUARD_TRACE=0 (logger bypassed; proxy gate
+#    above stays mandatory). Logger failure warns and continues direct.
+chain_cleanup() { :; }  # replaced with the logger stop when chaining starts
+maybe_chain_log
+if [ -n "${CHAIN_URL:-}" ]; then
+  export HTTP_PROXY="$CHAIN_URL"  http_proxy="$CHAIN_URL"
+  export HTTPS_PROXY="$CHAIN_URL" https_proxy="$CHAIN_URL"
+  export ALL_PROXY="$CHAIN_URL"   all_proxy="$CHAIN_URL"
+  chain_cleanup() { stop_chain_logger; }
+else
+  export HTTP_PROXY="$PROXY"  http_proxy="$PROXY"
+  export HTTPS_PROXY="$PROXY" https_proxy="$PROXY"
+  export ALL_PROXY="$PROXY"   all_proxy="$PROXY"
+fi
 export NO_PROXY="$BYPASS"   no_proxy="$BYPASS"
 
 # Non-interactive runs capture stdout/stderr via tee for error classification;
@@ -882,9 +974,13 @@ log_launch "$@"
 if [ ! -t 0 ] || [ ! -t 1 ]; then
   tmp_out="$(mktemp "${TMPDIR:-/tmp}/agy-guard-out.XXXXXX")"
   tmp_err="$(mktemp "${TMPDIR:-/tmp}/agy-guard-err.XXXXXX")"
-  trap 'rm -f "$tmp_out" "$tmp_err"' EXIT INT TERM
+  trap 'rm -f "$tmp_out" "$tmp_err"; chain_cleanup' EXIT INT TERM
   set +e
   "$REAL" "$@" 2> >(tee "$tmp_err" >&2) | tee "$tmp_out"; cli_rc=${PIPESTATUS[0]}
+  # stop the domain logger before the bare `wait`: it would otherwise block on
+  # the logger, which only exits via the EXIT trap (deadlock). chain_cleanup
+  # is idempotent, so the trap re-run at exit is a no-op.
+  chain_cleanup
   wait
   set -e
   if [ "$cli_rc" -ne 0 ] && [ -x "$ACCOUNTS_HELPER" ] && command -v /usr/bin/python3 >/dev/null 2>&1; then
@@ -914,4 +1010,21 @@ if [ ! -t 0 ] || [ ! -t 1 ]; then
   exit "$cli_rc"
 fi
 
+# Interactive TTY path: fds are untouched so isatty(1)/isatty(2) stay true for
+# the child. With no chain logger active there is nothing to stop, so exec
+# directly (also preserves the launcher_fingerprint end anchor). With the
+# logger active, run as a child and stop it afterwards — no exec, since exec
+# would orphan the logger (EXIT traps do not run across exec).
+if [ -z "${CHAIN_URL:-}" ]; then
+  exec "$REAL" "$@"
+fi
+  trap 'chain_cleanup' EXIT
+  trap 'chain_cleanup; exit 143' TERM
+  trap 'chain_cleanup; exit 130' INT
+"$REAL" "$@"; cli_rc=$?
+  trap - EXIT INT TERM
+  chain_cleanup
+exit "$cli_rc"
+
+# Unreachable end anchor for launcher_fingerprint()/install.sh is_ours().
 exec "$REAL" "$@"

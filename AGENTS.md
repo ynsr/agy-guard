@@ -69,10 +69,12 @@ the real `~/.local/bin` — keep it that way (never hardcode `/home/bs` paths).
 
 | var | default | use |
 |-----|---------|-----|
-| `ANTIGRAVITY_PROXY` | `http://127.0.0.1:10808` | proxy URL; must be `http(s)` |
+| `ANTIGRAVITY_PROXY` | `http://127.0.0.1:20170` | proxy URL; must be `http(s)` |
 | `ANTIGRAVITY_CLI_BIN` | `~/.local/share/antigravity-cli/agy` | real CLI path (tests use a stub) |
 | `AGY_GUARD_PROBE_URL` | `https://www.google.com/generate_204` | egress probe; the bats suite points it at the stub proxy over plain HTTP |
 | `AGY_GUARD_INSTALL_DIR` | `~/.local/bin` | `install.sh` target |
+| `AGY_GUARD_DOMAINS_LOG` | `.../agy-guard/domains.log` | always-on domain log; empty disables it |
+| `AGY_GUARD_TRACE` | (on) | `0` bypasses the logging hop only, never the proxy gate |
 
 ## Conformance notes (`cli-app-generator` / `verify-cli`)
 

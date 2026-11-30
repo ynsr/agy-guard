@@ -194,13 +194,43 @@ EOF
   [ -f "$LOG" ] && [ ! -e "$LOG.1" ]
 }
 
-@test "launcher exports the proxy environment for the CLI" {
+@test "launcher chains the CLI through the domain logger by default" {
   run "$GUARD" anything
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"HTTP_PROXY=http://127.0.0.1:"* ]]
+  [[ "$output" != *"HTTP_PROXY=http://127.0.0.1:$PROXY_PORT"* ]]
+  [[ "$output" == *"HTTPS_PROXY=http://127.0.0.1:"* ]]
+  [[ "$output" == *"ALL_PROXY=http://127.0.0.1:"* ]]
+  [[ "$output" == *"NO_PROXY=localhost,127.0.0.1,::1"* ]]
+  grep -q 'plain.example.invalid' "$HOME/.local/state/agy-guard/domains.log"
+}
+
+@test "AGY_GUARD_TRACE=0 bypasses the logger but keeps the proxy gate" {
+  AGY_GUARD_TRACE=0 run "$GUARD" anything
   [ "$status" -eq 0 ]
   [[ "$output" == *"HTTP_PROXY=http://127.0.0.1:$PROXY_PORT"* ]]
   [[ "$output" == *"HTTPS_PROXY=http://127.0.0.1:$PROXY_PORT"* ]]
   [[ "$output" == *"ALL_PROXY=http://127.0.0.1:$PROXY_PORT"* ]]
-  [[ "$output" == *"NO_PROXY=localhost,127.0.0.1,::1"* ]]
+  [ ! -e "$HOME/.local/state/agy-guard/domains.log" ]
+  ANTIGRAVITY_PROXY="http://127.0.0.1:9" AGY_GUARD_TRACE=0 run "$GUARD" models
+  [ "$status" -eq 3 ]
+}
+
+@test "empty AGY_GUARD_DOMAINS_LOG disables the logger" {
+  AGY_GUARD_DOMAINS_LOG="" run "$GUARD" anything
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"HTTP_PROXY=http://127.0.0.1:$PROXY_PORT"* ]]
+}
+
+@test "logger failure warns and continues direct through the proxy" {
+  mkdir -p "$BATS_TEST_TMPDIR/nopy"
+  printf '#!/usr/bin/env bash\nexit 1\n' >"$BATS_TEST_TMPDIR/nopy/python3"
+  chmod +x "$BATS_TEST_TMPDIR/nopy/python3"
+  PATH="$BATS_TEST_TMPDIR/nopy:$PATH" run "$GUARD" anything
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"continuing without per-domain logging"* ]]
+  [[ "$output" == *"HTTP_PROXY=http://127.0.0.1:$PROXY_PORT"* ]]
+  [[ "$output" == *"ARGS: anything"* ]]
 }
 
 # ---------------------------------------------------------------- fail closed
@@ -374,6 +404,14 @@ EOF
   [ "$status" -eq 0 ]
   [[ "$output" == *"GATEWAY_URL=http://localhost:7698"* ]]
   [[ "$output" == *"ARGS: --model m -p hi"* ]]
+  [[ "$output" == *"HTTP_PROXY=http://127.0.0.1:"* ]]
+  [[ "$output" != *"HTTP_PROXY=http://127.0.0.1:$PROXY_PORT"* ]]
+  grep -q 'plain.example.invalid' "$HOME/.local/state/agy-guard/domains.log"
+}
+
+@test "start honors AGY_GUARD_TRACE=0" {
+  AGY_GUARD_TRACE=0 run "$GUARD" start --endpoint http://localhost:7698/ --model m
+  [ "$status" -eq 0 ]
   [[ "$output" == *"HTTP_PROXY=http://127.0.0.1:$PROXY_PORT"* ]]
 }
 
