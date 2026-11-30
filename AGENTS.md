@@ -74,6 +74,7 @@ the real `~/.local/bin` — keep it that way (never hardcode `/home/bs` paths).
 | `AGY_GUARD_PROBE_URL` | `https://www.google.com/generate_204` | egress probe; the bats suite points it at the stub proxy over plain HTTP |
 | `AGY_GUARD_INSTALL_DIR` | `~/.local/bin` | `install.sh` target |
 | `AGY_GUARD_DOMAINS_LOG` | `.../agy-guard/domains.log` | always-on domain log; empty disables it |
+| `AGY_GUARD_DOMAINS_LOG_MAX_BYTES` | `1048576` | domains-log rotation cap; `0` disables |
 | `AGY_GUARD_TRACE` | (on) | `0` bypasses the logging hop only, never the proxy gate |
 
 ## Conformance notes (`cli-app-generator` / `verify-cli`)

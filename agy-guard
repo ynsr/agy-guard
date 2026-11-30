@@ -55,7 +55,8 @@
 # AGY_GUARD_LAUNCH_LOG_MAX_BYTES (default 1 MiB, 0 disables) keeping one
 # backup generation (<log>.1). Every execution is also chained through a
 # logging proxy that appends dialled domains to AGY_GUARD_DOMAINS_LOG
-# (best-effort; AGY_GUARD_TRACE=0 or an empty domains path bypasses only the
+# (rotated at AGY_GUARD_DOMAINS_LOG_MAX_BYTES the same way; best-effort;
+# AGY_GUARD_TRACE=0 or an empty domains path bypasses only the
 # logger, never the proxy gate).
 #
 # Environment: ANTIGRAVITY_PROXY (default http://127.0.0.1:20170),
@@ -65,9 +66,9 @@
 # AGY_GUARD_DEFAULT_ENDPOINT / AGY_GUARD_DEFAULT_MODEL (defaults for `start --defaults`),
 # AGY_GUARD_LAUNCH_LOG (launch log path; default
 # ${XDG_STATE_HOME:-$HOME/.local/state}/agy-guard/launches.log; empty disables),
-# AGY_GUARD_LAUNCH_LOG_MAX_BYTES (rotation size cap; default 1048576, 0 disables),
 # AGY_GUARD_DOMAINS_LOG (always-on domain log path; default
 # ${XDG_STATE_HOME:-$HOME/.local/state}/agy-guard/domains.log; empty disables),
+# AGY_GUARD_DOMAINS_LOG_MAX_BYTES (rotation size cap; default 1048576, 0 disables),
 # AGY_GUARD_TRACE (0 bypasses the domain-logging proxy hop only; default on).
 #
 # Exit codes: 0 success · 1 runtime error · 2 usage error · 3 proxy/precondition
@@ -589,13 +590,25 @@ stop_chain_logger() {
 
 # Always-on domain log for the default launcher path. Best-effort: opt-out via
 # AGY_GUARD_TRACE=0 (or empty domains path), failure warns and continues direct
-# through $PROXY. Sets CHAIN_URL (or leaves it empty on bypass/failure).
+# through $PROXY. Rotated at AGY_GUARD_DOMAINS_LOG_MAX_BYTES keeping one
+# backup generation. Sets CHAIN_URL (or leaves it empty on bypass/failure).
 maybe_chain_log() {
   CHAIN_URL=""
   [ "${AGY_GUARD_TRACE-1}" = "0" ] && return 0
   local domains_log="${AGY_GUARD_DOMAINS_LOG-${XDG_STATE_HOME:-$HOME/.local/state}/agy-guard/domains.log}"
   [ -n "$domains_log" ] || return 0
   mkdir -p "$(dirname "$domains_log")" 2>/dev/null || return 0
+  # size cap with one backup generation ($domains_log.1), mirroring
+  # log_launch: AGY_GUARD_DOMAINS_LOG_MAX_BYTES (default 1048576, 0 disables
+  # rotation, garbage falls back to the default). Concurrent runs may race the
+  # mv and lose lines — accepted, the log is observability, not accounting.
+  local max="${AGY_GUARD_DOMAINS_LOG_MAX_BYTES-1048576}" size=0
+  case "$max" in ''|*[!0-9]*) max=1048576 ;; esac
+  if [ "$max" -gt 0 ] && [ -f "$domains_log" ]; then
+    size=$(stat -c '%s' "$domains_log" 2>/dev/null || printf '0')
+    case "$size" in ''|*[!0-9]*) size=0 ;; esac
+    { [ "$size" -ge "$max" ] 2>/dev/null && mv -f "$domains_log" "$domains_log.1" 2>/dev/null; } || true
+  fi
   touch "$domains_log" 2>/dev/null || return 0
   chmod 600 "$domains_log" 2>/dev/null || true
   # The always-on path runs no leak watchdog, so the logger never writes the

@@ -33,6 +33,8 @@ setup() {
   STUB="$BATS_TEST_TMPDIR/stub-cli"
   cat >"$STUB" <<'EOF'
 #!/usr/bin/env bash
+# --stub-exit N: exercise CLI exit-status propagation through the guard
+[ "${1:-}" = "--stub-exit" ] && stub_rc="${2:-0}" || stub_rc=""
 printf 'ARGS: %s\n' "$*"
 printf 'HTTP_PROXY=%s\n' "${HTTP_PROXY:-}"
 printf 'HTTPS_PROXY=%s\n' "${HTTPS_PROXY:-}"
@@ -45,6 +47,10 @@ printf 'GATEWAY_KEY=%s\n' "${AGY_LLM_GATEWAY_API_KEY:-}"
 # traffic for `trace`: one TLS (CONNECT) and one plain-http dial, both optional
 curl -s -o /dev/null --max-time 5 https://accounts.example.invalid/x 2>/dev/null || true
 curl -s -o /dev/null --max-time 5 http://plain.example.invalid/y 2>/dev/null || true
+[ -t 0 ] && printf 'STDIN_IS_TTY=1\n'
+[ -t 1 ] && printf 'STDOUT_IS_TTY=1\n'
+[ -n "${stub_rc:-}" ] && exit "$stub_rc"
+exit 0
 EOF
   chmod +x "$STUB"
   export ANTIGRAVITY_CLI_BIN="$STUB"
@@ -231,6 +237,71 @@ EOF
   [[ "$output" == *"continuing without per-domain logging"* ]]
   [[ "$output" == *"HTTP_PROXY=http://127.0.0.1:$PROXY_PORT"* ]]
   [[ "$output" == *"ARGS: anything"* ]]
+}
+
+@test "domains log rotates at the size cap, keeping one backup" {
+  DLOG="$BATS_TEST_TMPDIR/domains.log"
+  export AGY_GUARD_DOMAINS_LOG="$DLOG" AGY_GUARD_DOMAINS_LOG_MAX_BYTES=10
+  run "$GUARD" models
+  [ "$status" -eq 0 ]
+  [ -f "$DLOG" ]
+  run "$GUARD" models
+  [ "$status" -eq 0 ]
+  [ -f "$DLOG" ] && [ -f "$DLOG.1" ]
+  stat -c '%a' "$DLOG" | grep -qx '600'
+}
+
+@test "AGY_GUARD_DOMAINS_LOG_MAX_BYTES=0 disables rotation" {
+  DLOG="$BATS_TEST_TMPDIR/nodomrot.log"
+  export AGY_GUARD_DOMAINS_LOG="$DLOG" AGY_GUARD_DOMAINS_LOG_MAX_BYTES=0
+  run "$GUARD" models
+  [ "$status" -eq 0 ]
+  run "$GUARD" models
+  [ "$status" -eq 0 ]
+  [ -f "$DLOG" ] && [ ! -e "$DLOG.1" ]
+}
+
+@test "garbage AGY_GUARD_DOMAINS_LOG_MAX_BYTES falls back to the default" {
+  DLOG="$BATS_TEST_TMPDIR/domgarbage.log"
+  export AGY_GUARD_DOMAINS_LOG="$DLOG" AGY_GUARD_DOMAINS_LOG_MAX_BYTES="huge"
+  run "$GUARD" models
+  [ "$status" -eq 0 ]
+  [ -f "$DLOG" ] && [ ! -e "$DLOG.1" ]
+  grep -q 'plain.example.invalid' "$DLOG"
+}
+
+have_pty_script() {
+  command -v script >/dev/null 2>&1 || return 1
+  script -qec true /dev/null >/dev/null 2>&1 || return 1
+  return 0
+}
+
+@test "TTY run chains the logger, keeps stdio a TTY, and exits 0" {
+  have_pty_script || skip "no util-linux script(1)"
+  DLOG="$BATS_TEST_TMPDIR/tty-domains.log"
+  export AGY_GUARD_DOMAINS_LOG="$DLOG"
+  OUT="$BATS_TEST_TMPDIR/tty.out"
+  script -qec "$GUARD tty-probe" /dev/null >"$OUT" 2>&1
+  [ "$?" -eq 0 ]
+  grep -q 'ARGS: tty-probe' "$OUT"
+  grep -q 'STDIN_IS_TTY=1' "$OUT"
+  grep -q 'STDOUT_IS_TTY=1' "$OUT"
+  grep -q 'plain.example.invalid' "$DLOG"
+}
+
+@test "TTY run with TRACE=0 reaches the upstream proxy directly" {
+  have_pty_script || skip "no util-linux script(1)"
+  OUT="$BATS_TEST_TMPDIR/tty-direct.out"
+  AGY_GUARD_TRACE=0 script -qec "$GUARD tty-direct" /dev/null >"$OUT" 2>&1
+  [ "$?" -eq 0 ]
+  grep -q "HTTP_PROXY=http://127.0.0.1:$PROXY_PORT" "$OUT"
+  grep -q 'STDOUT_IS_TTY=1' "$OUT"
+}
+
+@test "TTY run propagates a nonzero CLI exit status" {
+  have_pty_script || skip "no util-linux script(1)"
+  run script -qec "$GUARD --stub-exit 7" /dev/null
+  [ "$status" -eq 7 ]
 }
 
 # ---------------------------------------------------------------- fail closed

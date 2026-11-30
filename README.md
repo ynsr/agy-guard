@@ -42,9 +42,12 @@ Every execution is additionally chained through a small logging proxy that
 appends each dialled domain to `AGY_GUARD_DOMAINS_LOG` (default
 `${XDG_STATE_HOME:-$HOME/.local/state}/agy-guard/domains.log`; empty disables,
 new files `0600`) before forwarding to the proxy — the always-on counterpart to
-`agy-guard trace`, without per-run summaries. Set `AGY_GUARD_TRACE=0` to bypass
-only this logging hop. This logging is best-effort observability: a logger that
-fails to start warns on stderr and the launch continues through the proxy.
+`agy-guard trace`, without per-run summaries. The domains log rotates at
+`AGY_GUARD_DOMAINS_LOG_MAX_BYTES` (default 1 MiB, `0` disables), keeping one
+backup generation (`domains.log.1`), mirroring the launch log. Set
+`AGY_GUARD_TRACE=0` to bypass only this logging hop. This logging is
+best-effort observability: a logger that fails to start warns on stderr and
+the launch continues through the proxy.
 
 There is deliberately **no flag or environment variable that skips the checks**
 or falls back to a direct connection.
