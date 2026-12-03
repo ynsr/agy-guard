@@ -96,3 +96,8 @@ Skill: `cli-app-generator` (repo conventions: exit codes 0/1/2/3, stdout = data
 only, idempotent installers, AGENTS.md + README per tool). Sibling tools:
 `tools/box-unwrap` (single-file script + install.sh), `tools/cli-hub`
 (registry/doctor that `install.sh` registers into).
+
+## AI Rules Architecture
+- `.agents/rules/` is a flat directory of relative symlinks pointing to nested `AGENTS.md` files as single sources of truth (no duplicated rule content).
+- Nested `AGENTS.md` files include `trigger: glob` and `globs:` YAML frontmatter so Antigravity scopes them automatically when symlinked — do not remove this frontmatter.
+- Every nested `AGENTS.md` (except root index and `vendored/`) needs a matching `.agents/rules/` symlink, `trigger: glob` + `globs:` frontmatter, and ≤12,000 chars per file including root — enforced by `/home/bs/projects/personal/ynsr-skills/skills/optimizing-agent-rules/assets/test_ai_rules.py` (no pytest mirror in this repo; bats-only, so no `tests/test_ai_rules.py` copy).
