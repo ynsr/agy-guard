@@ -1109,8 +1109,109 @@ def build_parser():
     return p
 
 
+_ACCOUNTS_TIP = "Tip: pass --help-full (or pipe) for full agent/man-page reference."
+
+_ACCOUNTS_FULL_HELP = """NAME
+  agy-accounts — Multi-account snapshot store for agy-guard (stdlib only).
+
+USAGE
+  agy-guard accounts [OPTIONS] COMMAND [ARGS]...
+  Global options: -q/--quiet, --json, --dry-run, -h/--help, --help-full, --help-compact
+
+WORKFLOWS (COMMON USER STORIES)
+  1. Inspect & Switch Account:
+     agy-guard accounts list --json -> agy-guard accounts current --json -> agy-guard accounts use <name>
+  2. Save & Restore Snapshot:
+     agy-guard accounts add <name> -> agy-guard accounts backup --out backup.json --dry-run -> agy-guard accounts verify --json
+
+COMMANDS
+  list
+    Summary:     List saved account snapshots.
+    Safety:      [read-only]
+    Required:    none
+    Key flags:   --json, --quiet/-q
+    Constraints: Reads local accounts.json metadata only (no secrets printed).
+    Examples:
+      agy-guard accounts list --json
+
+  current
+    Summary:     Show the currently active account.
+    Safety:      [read-only]
+    Required:    none
+    Key flags:   --json
+    Constraints: Reads local state only.
+    Examples:
+      agy-guard accounts current --json
+
+  add / capture / use / mark / remove / verify / backup / restore / prompt
+    Summary:     Manage, rotate, verify, and backup account snapshots.
+    Safety:      [mutates-local] | [destructive] (remove)
+    Required:    <name> or <file> depending on subcommand
+    Key flags:   --dry-run (remove/backup/restore), --force (use), --purge (remove), --until ISO8601 (mark), --json
+    Constraints: Secrets live in Secret Service; metadata lives in ~/.local/state/agy-guard/accounts.json.
+    Examples:
+      agy-guard accounts verify --json
+      agy-guard accounts remove old-acct --dry-run
+
+CONTRACT & GOTCHAS
+  Secrets:     Stored in Secret Service {service: gemini, username: antigravity}; never printed to stdout.
+  Help mode:   Non-TTY defaults to full; TTY defaults to compact (--help-full, --help-compact, AGY_ACCOUNTS_HELP=full|compact).
+  Exit codes:  0=ok | 1=runtime | 2=usage | 3=secret-store/proxy precondition | 4=account condition | 5=rotation halted
+"""
+
+
+def _resolve_accounts_help_mode(explicit):
+    if explicit in ("full", "compact"):
+        return explicit
+    for var in ("AGY_ACCOUNTS_HELP", "CLI_HELP_MODE"):
+        val = (os.environ.get(var) or "").strip().lower()
+        if val in ("full", "compact"):
+            return val
+    return "compact" if sys.stdout.isatty() else "full"
+
+
+def _handle_accounts_help(argv, parser):
+    raw = sys.argv[1:] if argv is None else list(argv)
+    head = raw[: raw.index("--")] if "--" in raw else raw
+    direct = {"--help-full": "full", "--help-compact": "compact"}
+    mods = {"--full": "full", "--compact": "compact", "--concise": "compact"}
+    has_intent = any(t in ("-h", "--help") or t in direct for t in head)
+    if not has_intent and raw:
+        return raw
+    explicit = None
+    cleaned = []
+    target = None
+    for i, tok in enumerate(raw):
+        if tok == "--":
+            cleaned.extend(raw[i:])
+            break
+        if tok in direct:
+            explicit = direct[tok]
+            has_intent = True
+        elif has_intent and tok in mods:
+            explicit = mods[tok]
+        elif tok in ("-h", "--help"):
+            has_intent = True
+        else:
+            if target is None and not tok.startswith("-"):
+                target = tok
+            cleaned.append(tok)
+    if not has_intent and raw:
+        return raw
+    if _resolve_accounts_help_mode(explicit) == "full" and not target:
+        sys.stdout.write(_ACCOUNTS_FULL_HELP)
+        raise SystemExit(0)
+    if target:
+        parser.parse_args([target, "--help"])
+    parser.print_help()
+    sys.stdout.write(f"\n{_ACCOUNTS_TIP}\n")
+    raise SystemExit(0)
+
+
 def main(argv=None):
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    cleaned = _handle_accounts_help(argv, parser)
+    args = parser.parse_args(cleaned)
     with_dry = {"remove", "backup", "restore"}
     if args.dry_run and args.cmd not in with_dry:
         eprint(f"{APP}: --dry-run only applies to remove/backup/restore")

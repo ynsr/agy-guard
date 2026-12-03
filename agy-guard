@@ -105,6 +105,113 @@ usage() {
   awk 'NR>1 && /^#/ {sub(/^# ?/,""); print; next} NR>1 {exit}' "$SELF"
 }
 
+usage_full() {
+  cat <<'HELP'
+NAME
+  agy-guard — fail-closed proxy launcher and repair tool for the Antigravity CLI.
+
+USAGE
+  agy-guard <command> [OPTIONS] [-- cli args]
+  agy       <cli args>   (launcher mode: checks proxy, exports proxy env, execs real CLI)
+
+WORKFLOWS (COMMON USER STORIES)
+  1. Repair & Verify Guard:
+     agy-guard restore --dry-run -> agy-guard restore -> agy-guard verify --json -> agy-guard status
+  2. Trace CLI Domains:
+     agy-guard trace --log /tmp/domains.log -- -p "hello"
+  3. Gateway Session (OpenAI-compatible endpoint):
+     agy-guard start --endpoint http://127.0.0.1:8080 --model my-model -- -p "hello"
+  4. Multi-Account Snapshots:
+     agy-guard accounts list --json -> agy-guard accounts use <name> -> agy-guard accounts current
+
+COMMANDS
+  restore
+    Summary:     Rewrite ~/.local/bin/agy from this script and strip shadowing installer PATH lines.
+    Safety:      [mutates-local]
+    Required:    none
+    Key flags:   --dry-run, --quiet/-q
+    Constraints: Preview with --dry-run; idempotent.
+    Examples:
+      agy-guard restore --dry-run
+
+  verify / doctor
+    Summary:     Compare installed launcher with this copy, check PATH resolution and shell profiles.
+    Safety:      [read-only]
+    Required:    none
+    Key flags:   --json, --quiet/-q
+    Constraints: Returns non-zero if launcher is missing, replaced, or shadowed.
+    Examples:
+      agy-guard verify --json
+
+  status
+    Summary:     Run verify and print real CLI binary info (via launcher, never raw binary).
+    Safety:      [read-only]
+    Required:    none
+    Key flags:   --json, --quiet/-q
+    Constraints: Requires working proxy to query real CLI version.
+    Examples:
+      agy-guard status
+
+  trace
+    Summary:     Run CLI through a local logging proxy and write a JSON domain summary.
+    Safety:      [mutates-local]
+    Required:    none (CLI args after --)
+    Key flags:   --log F, --summary F, --upstream URL, --json
+    Constraints: Always fails closed if upstream proxy is dead (exit 3).
+    Examples:
+      agy-guard trace --json -- --version
+
+  start
+    Summary:     Launch a one-shot session against an OpenAI-compatible gateway endpoint.
+    Safety:      [invokes-harness]
+    Required:    --endpoint URL --model ID (or --defaults)
+    Key flags:   --api-key KEY, --defaults, -- cli args
+    Constraints: Exports AGY_LLM_GATEWAY_* for child only; never touches settings.json; refuses dead proxy.
+    Examples:
+      agy-guard start --defaults -- -p "hello"
+
+  accounts
+    Summary:     Multi-account snapshot store (delegates to agy-accounts).
+    Safety:      [read-only] | [mutates-local]
+    Required:    <subcommand> (list|current|add|capture|use|mark|remove|verify|backup|restore|prompt)
+    Key flags:   --json, --dry-run, --force, --quiet/-q
+    Constraints: Pass `agy-guard accounts --help-full` for subcommand details.
+    Examples:
+      agy-guard accounts list --json
+
+CONTRACT & GOTCHAS
+  Pass-through: -h, --help, and --version on `agy` or `agy-guard` belong to the real CLI and are forwarded untouched.
+  Guard help:   Use --guard-help / --gh (or --guard-help-full / --guard-help-compact / AGY_GUARD_HELP=full|compact).
+  Fail-closed:  Never falls back to direct connection; dead/missing proxy aborts with exit 3.
+  Exit codes: 0 success | 1 runtime | 2 usage | 3 proxy/egress unreachable | 4 account exhausted/disabled
+HELP
+}
+
+guard_help() {
+  local explicit="${1:-}" mode=""
+  shift || true
+  for tok in "$@"; do
+    case "$tok" in
+      --full) explicit="full" ;;
+      --compact|--concise) explicit="compact" ;;
+    esac
+  done
+  mode="$explicit"
+  if [ -z "$mode" ]; then
+    local env_val="${AGY_GUARD_HELP:-${CLI_HELP_MODE:-}}"
+    case "$env_val" in
+      full|compact) mode="$env_val" ;;
+      *) [ -t 1 ] && mode="compact" || mode="full" ;;
+    esac
+  fi
+  if [ "$mode" = "full" ]; then
+    usage_full
+  else
+    usage
+    printf '\nTip: pass --guard-help-full (or pipe) for full agent/man-page reference.\n'
+  fi
+}
+
 # ---------------------------------------------------------------- management
 strip_shadowing_path_lines() {
   local changed=0 f
@@ -845,7 +952,7 @@ if [ "$NAME" = "agy-guard" ]; then
   done
   cmd="${1:-}"
   case "$cmd" in
-    restore|verify|status|doctor|trace|start|accounts|--guard-help|--gh|guard-help|--guard-version|--gv|guard-version|--)
+    restore|verify|status|doctor|trace|start|accounts|--guard-help|--guard-help-full|--guard-help-compact|--gh|guard-help|--guard-version|--gv|guard-version|--)
       shift || true
       ;;
   esac
@@ -893,7 +1000,9 @@ if [ "$NAME" = "agy-guard" ]; then
     trace) do_trace "$@"; exit $? ;;
     start) do_start "$@"; exit $? ;;
     accounts) do_accounts "$@"; exit $? ;;
-    --guard-help|--gh|guard-help) usage; exit 0 ;;
+    --guard-help|--gh|guard-help) guard_help "" "$@"; exit 0 ;;
+    --guard-help-full) guard_help "full" "$@"; exit 0 ;;
+    --guard-help-compact) guard_help "compact" "$@"; exit 0 ;;
     --guard-version|--gv|guard-version) printf 'agy-guard %s\n' "$GUARD_VERSION"; exit 0 ;;
     --) : ;;  # explicit pass-through
   esac
