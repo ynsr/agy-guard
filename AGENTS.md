@@ -100,7 +100,7 @@ only, idempotent installers, AGENTS.md + README per tool). Sibling tools:
 ## CLI Help Contract
 - `-h` / `--help` on `agy` / `agy-guard` remain pass-through to the real Antigravity CLI; guard help uses `--guard-help` / `--gh` (`--guard-help-full`, `--guard-help-compact`, `AGY_GUARD_HELP=full|compact`).
 - `agy-accounts` (`agy-guard accounts`) uses `-h` / `--help` (`--help-full`, `--help-compact`, `AGY_ACCOUNTS_HELP=full|compact`).
-- Strict `full` section order: `NAME` → `USAGE` → `WORKFLOWS (COMMON USER STORIES)` → `COMMANDS` (`Summary:`, `Safety:`, `Required:`, `Key flags:`, `Constraints:`, `Examples:`) → `CONTRACT & GOTCHAS` (`Exit codes:`).
+- Strict `full` section order: `NAME:` + `USAGE:` → `WORKFLOWS` → `COMMANDS` (2–3 line dense blocks: `<cmd> [<safety>] — <summary>`, `req:/flags:/note:`, `ex:`) → `CONTRACT & GOTCHAS` (`Exit codes:`).
 - Any change adding/modifying commands, flags, workflows, or constraints MUST update `usage_full` in `agy-guard` / `_ACCOUNTS_FULL_HELP` in `agy-accounts` and pass `bats tests/guard.bats` + `pytest -q tests/test_cli_help.py`.
 
 ## AI Rules Architecture

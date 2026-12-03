@@ -107,77 +107,34 @@ usage() {
 
 usage_full() {
   cat <<'HELP'
-NAME
-  agy-guard — fail-closed proxy launcher and repair tool for the Antigravity CLI.
+NAME: agy-guard — fail-closed proxy launcher and repair tool for the Antigravity CLI.
+USAGE: agy-guard <command> [OPTIONS] [-- cli args] | agy <cli args> (launcher mode)
 
-USAGE
-  agy-guard <command> [OPTIONS] [-- cli args]
-  agy       <cli args>   (launcher mode: checks proxy, exports proxy env, execs real CLI)
-
-WORKFLOWS (COMMON USER STORIES)
-  1. Repair & Verify Guard:
-     agy-guard restore --dry-run -> agy-guard restore -> agy-guard verify --json -> agy-guard status
-  2. Trace CLI Domains:
-     agy-guard trace --log /tmp/domains.log -- -p "hello"
-  3. Gateway Session (OpenAI-compatible endpoint):
-     agy-guard start --endpoint http://127.0.0.1:8080 --model my-model -- -p "hello"
-  4. Multi-Account Snapshots:
-     agy-guard accounts list --json -> agy-guard accounts use <name> -> agy-guard accounts current
+WORKFLOWS
+  1. Repair & Verify: agy-guard restore --dry-run -> agy-guard restore -> agy-guard verify --json -> agy-guard status
+  2. Trace Domains: agy-guard trace --log /tmp/domains.log -- -p "hello"
+  3. Gateway Session: agy-guard start --endpoint http://127.0.0.1:8080 --model my-model -- -p "hello"
+  4. Account Snapshots: agy-guard accounts list --json -> agy-guard accounts use <name> -> agy-guard accounts current
 
 COMMANDS
-  restore
-    Summary:     Rewrite ~/.local/bin/agy from this script and strip shadowing installer PATH lines.
-    Safety:      [mutates-local]
-    Required:    none
-    Key flags:   --dry-run, --quiet/-q
-    Constraints: Preview with --dry-run; idempotent.
-    Examples:
-      agy-guard restore --dry-run
-
-  verify / doctor
-    Summary:     Compare installed launcher with this copy, check PATH resolution and shell profiles.
-    Safety:      [read-only]
-    Required:    none
-    Key flags:   --json, --quiet/-q
-    Constraints: Returns non-zero if launcher is missing, replaced, or shadowed.
-    Examples:
-      agy-guard verify --json
-
-  status
-    Summary:     Run verify and print real CLI binary info (via launcher, never raw binary).
-    Safety:      [read-only]
-    Required:    none
-    Key flags:   --json, --quiet/-q
-    Constraints: Requires working proxy to query real CLI version.
-    Examples:
-      agy-guard status
-
-  trace
-    Summary:     Run CLI through a local logging proxy and write a JSON domain summary.
-    Safety:      [mutates-local]
-    Required:    none (CLI args after --)
-    Key flags:   --log F, --summary F, --upstream URL, --json
-    Constraints: Always fails closed if upstream proxy is dead (exit 3).
-    Examples:
-      agy-guard trace --json -- --version
-
-  start
-    Summary:     Launch a one-shot session against an OpenAI-compatible gateway endpoint.
-    Safety:      [invokes-harness]
-    Required:    --endpoint URL --model ID (or --defaults)
-    Key flags:   --api-key KEY, --defaults, -- cli args
-    Constraints: Exports AGY_LLM_GATEWAY_* for child only; never touches settings.json; refuses dead proxy.
-    Examples:
-      agy-guard start --defaults -- -p "hello"
-
-  accounts
-    Summary:     Multi-account snapshot store (delegates to agy-accounts).
-    Safety:      [read-only] | [mutates-local]
-    Required:    <subcommand> (list|current|add|capture|use|mark|remove|verify|backup|restore|prompt)
-    Key flags:   --json, --dry-run, --force, --quiet/-q
-    Constraints: Pass `agy-guard accounts --help-full` for subcommand details.
-    Examples:
-      agy-guard accounts list --json
+  restore [mutates-local] — Rewrite ~/.local/bin/agy and strip shadowing installer PATH lines.
+    flags: --dry-run, --quiet/-q | note: Preview with --dry-run; idempotent.
+    ex: agy-guard restore --dry-run
+  verify / doctor [read-only] — Compare installed launcher, check PATH and shell profiles.
+    flags: --json, --quiet/-q | note: Non-zero if launcher missing, replaced, or shadowed.
+    ex: agy-guard verify --json
+  status [read-only] — Run verify and print real CLI info via launcher (never raw binary).
+    flags: --json, --quiet/-q | note: Requires working proxy to query real CLI version.
+    ex: agy-guard status
+  trace [mutates-local] — Run CLI through local logging proxy and write JSON domain summary.
+    flags: --log F, --summary F, --upstream URL, --json | note: CLI args after --; fails closed if proxy dead (exit 3).
+    ex: agy-guard trace --json -- --version
+  start [invokes-harness] — Launch one-shot session against OpenAI-compatible gateway endpoint.
+    req: --endpoint URL --model ID (or --defaults) | flags: --api-key KEY, --defaults, -- cli args | note: Exports AGY_LLM_GATEWAY_* for child only.
+    ex: agy-guard start --defaults -- -p "hello"
+  accounts [read-only, mutates-local] — Multi-account snapshot store (delegates to agy-accounts).
+    req: <subcommand> | flags: --json, --dry-run, --force, --quiet/-q | note: Pass `agy-guard accounts --help-full` for details.
+    ex: agy-guard accounts list --json
 
 CONTRACT & GOTCHAS
   Pass-through: -h, --help, and --version on `agy` or `agy-guard` belong to the real CLI and are forwarded untouched.

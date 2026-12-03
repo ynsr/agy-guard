@@ -23,7 +23,8 @@ def test_agy_guard_help_variants():
     for flag in ("--guard-help", "--gh", "--guard-help-full"):
         res = subprocess.run([str(AGY_GUARD), flag], capture_output=True, text=True, check=False)
         assert res.returncode == 0, res.stderr
-        markers = ["NAME\n", "\nUSAGE\n", "\nWORKFLOWS (COMMON USER STORIES)\n", "\nCOMMANDS\n", "\nCONTRACT & GOTCHAS\n", "Exit codes:"]
+        assert len(res.stdout.splitlines()) <= 55
+        markers = ["NAME:", "USAGE:", "WORKFLOWS", "COMMANDS", "CONTRACT & GOTCHAS", "Exit codes:"]
         pos = [res.stdout.index(m) for m in markers]
         assert pos == sorted(pos)
         assert not ANSI_RE.search(res.stdout)
@@ -54,7 +55,7 @@ def test_agy_accounts_help_variants(argv, capsys):
     out = capsys.readouterr().out
     assert out.strip()
     if "--help-full" in argv or "--full" in argv:
-        markers = ["NAME\n", "\nUSAGE\n", "\nWORKFLOWS (COMMON USER STORIES)\n", "\nCOMMANDS\n", "\nCONTRACT & GOTCHAS\n", "Exit codes:"]
+        markers = ["NAME:", "USAGE:", "WORKFLOWS", "COMMANDS", "CONTRACT & GOTCHAS", "Exit codes:"]
         pos = [out.index(m) for m in markers]
         assert pos == sorted(pos)
         assert not ANSI_RE.search(out)

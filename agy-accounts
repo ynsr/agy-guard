@@ -1111,52 +1111,28 @@ def build_parser():
 
 _ACCOUNTS_TIP = "Tip: pass --help-full (or pipe) for full agent/man-page reference."
 
-_ACCOUNTS_FULL_HELP = """NAME
-  agy-accounts — Multi-account snapshot store for agy-guard (stdlib only).
+_ACCOUNTS_FULL_HELP = """NAME: agy-accounts — Multi-account snapshot store for agy-guard (stdlib only).
+USAGE: agy-guard accounts [OPTIONS] COMMAND [ARGS]...  (global: -q/--quiet, --json, --dry-run, -h/--help)
 
-USAGE
-  agy-guard accounts [OPTIONS] COMMAND [ARGS]...
-  Global options: -q/--quiet, --json, --dry-run, -h/--help, --help-full, --help-compact
-
-WORKFLOWS (COMMON USER STORIES)
-  1. Inspect & Switch Account:
-     agy-guard accounts list --json -> agy-guard accounts current --json -> agy-guard accounts use <name>
-  2. Save & Restore Snapshot:
-     agy-guard accounts add <name> -> agy-guard accounts backup --out backup.json --dry-run -> agy-guard accounts verify --json
+WORKFLOWS
+  1. Inspect & Switch: agy-guard accounts list --json -> agy-guard accounts current --json -> agy-guard accounts use <name>
+  2. Backup & Verify: agy-guard accounts add <name> -> agy-guard accounts backup --out backup.json --dry-run -> agy-guard accounts verify --json
 
 COMMANDS
-  list
-    Summary:     List saved account snapshots.
-    Safety:      [read-only]
-    Required:    none
-    Key flags:   --json, --quiet/-q
-    Constraints: Reads local accounts.json metadata only (no secrets printed).
-    Examples:
-      agy-guard accounts list --json
-
-  current
-    Summary:     Show the currently active account.
-    Safety:      [read-only]
-    Required:    none
-    Key flags:   --json
-    Constraints: Reads local state only.
-    Examples:
-      agy-guard accounts current --json
-
-  add / capture / use / mark / remove / verify / backup / restore / prompt
-    Summary:     Manage, rotate, verify, and backup account snapshots.
-    Safety:      [mutates-local] | [destructive] (remove)
-    Required:    <name> or <file> depending on subcommand
-    Key flags:   --dry-run (remove/backup/restore), --force (use), --purge (remove), --until ISO8601 (mark), --json
-    Constraints: Secrets live in Secret Service; metadata lives in ~/.local/state/agy-guard/accounts.json.
-    Examples:
-      agy-guard accounts verify --json
-      agy-guard accounts remove old-acct --dry-run
+  list [read-only] — List saved account snapshots.
+    flags: --json, --quiet/-q | note: Reads local accounts.json metadata only (no secrets).
+    ex: agy-guard accounts list --json
+  current [read-only] — Show the currently active account.
+    flags: --json | note: Reads local state only.
+    ex: agy-guard accounts current --json
+  add / capture / use / mark / remove / verify / backup / restore / prompt [mutates-local, destructive] — Manage, rotate, verify, and backup account snapshots.
+    req: <name> or <file> (subcommand-dependent) | flags: --dry-run, --force, --purge, --until ISO8601, --json | note: Secrets live in Secret Service; metadata in ~/.local/state/agy-guard/accounts.json.
+    ex: agy-guard accounts verify --json ; agy-guard accounts remove old-acct --dry-run
 
 CONTRACT & GOTCHAS
   Secrets:     Stored in Secret Service {service: gemini, username: antigravity}; never printed to stdout.
-  Help mode:   Non-TTY defaults to full; TTY defaults to compact (--help-full, --help-compact, AGY_ACCOUNTS_HELP=full|compact).
-  Exit codes:  0=ok | 1=runtime | 2=usage | 3=secret-store/proxy precondition | 4=account condition | 5=rotation halted
+  Help mode:   Non-TTY=full; TTY=compact (--help-full, --help-compact, AGY_ACCOUNTS_HELP=full|compact).
+  Exit codes:  0=ok | 1=runtime | 2=usage | 3=secret-store/proxy | 4=account condition | 5=rotation halted
 """
 
 
