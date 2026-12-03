@@ -98,13 +98,15 @@ only, idempotent installers, AGENTS.md + README per tool). Sibling tools:
 (registry/doctor that `install.sh` registers into).
 
 ## CLI Help Contract
-- `-h` / `--help` on `agy` / `agy-guard` remain pass-through to the real Antigravity CLI; guard help uses `--guard-help` / `--gh` (`--guard-help-full`, `--guard-help-compact`, `AGY_GUARD_HELP=full|compact`).
-- `agy-accounts` (`agy-guard accounts`) uses `-h` / `--help` (`--help-full`, `--help-compact`, `AGY_ACCOUNTS_HELP=full|compact`) recursively on both the root and all 15 subcommands.
+- `-h` / `--help` on `agy` / `agy-guard` remain pass-through to the real Antigravity CLI; guard help uses `--guard-help` / `--gh` (`--guard-help-full`, `--guard-help-compact`, `--guard-help-json`, `AGY_GUARD_HELP=full|compact`).
+- `agy-accounts` (`agy-guard accounts`) uses `-h` / `--help` (`--help-full`, `--help-compact`, `--help-json`, `AGY_ACCOUNTS_HELP=full|compact`) recursively on both the root and all 15 subcommands.
 - Strict `full` section order:
-  - Root: `NAME:` + `USAGE:` → `WORKFLOWS` → `COMMANDS` (2–3 line dense blocks: `<cmd> [<safety>] — <summary>`, `req:/flags:/note:`, `ex:`) → `CONTRACT & GOTCHAS` (`Exit codes:`).
-  - `agy-accounts` leaves: `NAME:` + `USAGE:` → `SAFETY:` (with `| CONSTRAINTS: ...` only when non-empty; `| CONSTRAINTS: none` omitted) → `ARGUMENTS` / `OPTIONS` (auto-extracted from subparser, filtering `-h/--help` and root globals `-q/--quiet`, `--json`, `--dry-run`, `--force`) → `EXAMPLES:` (omitting duplicated root `EXIT CODES:`).
+  - Root: `NAME:` + `USAGE:` → `WORKFLOWS` → `COMMANDS` (2–3 line dense blocks: `<cmd> [<safety>] — <summary>`, `req:/flags:/note:`, `ex:`) → `CONTRACT & GOTCHAS` (`Exit codes:` with inline recovery hints).
+  - `agy-accounts` leaves: `NAME:` + `USAGE:` → `SAFETY:` (`idempotent` on safe-to-retry mutating leaves, mutually exclusive with `read-only`; `| CONSTRAINTS: ...` only when non-empty) → `OUTPUT:` (on read-only data leaves) → `ENV:` (when applicable) → `ARGUMENTS` / `OPTIONS` (auto-extracted from subparser, filtering `-h/--help`, `--help-json`, and root globals `-q/--quiet`, `--json`, `--dry-run`, `--force`) → `EXAMPLES:` (omitting duplicated root `EXIT CODES:`).
+- Budgets: root `--help-full` ≤ 120 lines / ≤ 12,000 chars; leaf `--help-full` ≤ 55 lines / ≤ 4,500 chars.
 - Compact mode (`--help-compact` / `--guard-help-compact`) ends with `Tip: pass --help-full (or pipe) for full agent/man-page reference.` (or `--guard-help-full`).
-- Any change adding/modifying commands, flags, workflows, or constraints MUST update `usage_full` in `agy-guard` / `_ACCOUNTS_FULL_HELP` + `_SUBCOMMAND_HELP_META` in `agy-accounts` and pass `bats tests/guard.bats` + `pytest -q tests/test_cli_help.py`.
+- Machine-readable `--guard-help-json` / `--help-json` emit valid JSON on stdout (exit 0, zero ANSI) at root and all 15 subcommands.
+- Any change adding/modifying commands, flags, workflows, or constraints MUST update `usage_full`/`guard_help_json` in `agy-guard` or `_ACCOUNTS_FULL_HELP`/`_SUBCOMMAND_HELP_META` in `agy-accounts` and pass `bats tests/guard.bats` + `pytest -q tests/test_cli_help.py`.
 
 ## AI Rules Architecture
 - `.agents/rules/` is a flat directory of relative symlinks pointing to nested `AGENTS.md` files as single sources of truth (no duplicated rule content).

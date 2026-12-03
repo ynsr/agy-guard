@@ -1,6 +1,8 @@
 """Tests for agent-grade rich --guard-help / agy-accounts --help / -h output."""
 import importlib.machinery
 import importlib.util
+import json
+import os
 import pathlib
 import re
 import subprocess
@@ -23,16 +25,27 @@ def test_agy_guard_help_variants():
     for flag in ("--guard-help", "--gh", "--guard-help-full"):
         res = subprocess.run([str(AGY_GUARD), flag], capture_output=True, text=True, check=False)
         assert res.returncode == 0, res.stderr
-        assert len(res.stdout.splitlines()) <= 55
+        assert len(res.stdout.splitlines()) <= 120
+        assert len(res.stdout) <= 12000
         markers = ["NAME:", "USAGE:", "WORKFLOWS", "COMMANDS", "CONTRACT & GOTCHAS", "Exit codes:"]
         pos = [res.stdout.index(m) for m in markers]
         assert pos == sorted(pos)
+        assert "Exit codes: 0 success" in res.stdout
         assert not ANSI_RE.search(res.stdout)
         assert not BOX_RE.search(res.stdout)
 
     compact = subprocess.run([str(AGY_GUARD), "--guard-help-compact"], capture_output=True, text=True, check=False)
     assert compact.returncode == 0
     assert "Tip: pass --guard-help-full" in compact.stdout
+
+    help_json = subprocess.run([str(AGY_GUARD), "--guard-help-json"], capture_output=True, text=True, check=False)
+    assert help_json.returncode == 0, help_json.stderr
+    assert not ANSI_RE.search(help_json.stdout)
+    data = json.loads(help_json.stdout)
+    assert data["name"] == "agy-guard"
+    assert data["exit_codes"]["0"] == "success"
+    assert "--guard-help-json" in data["help_flags"]
+    assert len(data["commands"]) >= 7
 
 
 @pytest.mark.parametrize(
@@ -54,13 +67,35 @@ def test_agy_accounts_help_variants(argv, capsys):
     out = capsys.readouterr().out
     assert out.strip()
     if "--help-full" in argv or "--full" in argv:
+        assert len(out.splitlines()) <= 120
+        assert len(out) <= 12000
         markers = ["NAME:", "USAGE:", "WORKFLOWS", "COMMANDS", "CONTRACT & GOTCHAS", "Exit codes:"]
         pos = [out.index(m) for m in markers]
         assert pos == sorted(pos)
+        assert "agy-guard accounts use next" in out
+        assert "agy-guard accounts mark <name> ok --ack" in out
+        assert "CLI_HELP_MODE" in out
+        assert "precedence:" in out
         assert not ANSI_RE.search(out)
         assert not BOX_RE.search(out)
     if "--help-compact" in argv or "--compact" in argv or "--concise" in argv:
         assert "Tip: pass --help-full" in out
+
+
+def test_agy_accounts_root_help_json(capsys):
+    with pytest.raises(SystemExit) as exc:
+        agy_accounts.main(["--help-json"])
+    assert exc.value.code == 0
+    out = capsys.readouterr().out
+    assert not ANSI_RE.search(out)
+    data = json.loads(out)
+    assert data["name"] == "agy-accounts"
+    assert len(data["subcommands"]) == 15
+    assert "4" in data["exit_codes"] and "5" in data["exit_codes"]
+
+
+READ_ONLY_DATA_LEAVES = {"list", "current", "verify", "classify", "launch-decide", "prompt"}
+IDEMPOTENT_MUTATING_LEAVES = {"capture", "use", "mark", "backup", "restore", "quota-hit", "disabled-hit"}
 
 
 ALL_SUBCOMMANDS = [
@@ -89,6 +124,8 @@ def test_agy_accounts_subcommand_help_full_recursive(cmd, has_args, has_opts, fl
         agy_accounts.main([cmd, flag])
     assert exc.value.code == 0
     out = capsys.readouterr().out
+    assert len(out.splitlines()) <= 55
+    assert len(out) <= 4500
     markers = ["NAME:", "USAGE:", "SAFETY:", "EXAMPLES:"]
     pos = [out.index(m) for m in markers]
     assert pos == sorted(pos)
@@ -101,10 +138,37 @@ def test_agy_accounts_subcommand_help_full_recursive(cmd, has_args, has_opts, fl
     assert not BOX_RE.search(out)
     assert ("ARGUMENTS\n" in out) is has_args
     assert ("OPTIONS\n" in out) is has_opts
+    if cmd in READ_ONLY_DATA_LEAVES:
+        assert "OUTPUT:" in out
+        assert "idempotent" not in out
+    if cmd in IDEMPOTENT_MUTATING_LEAVES:
+        assert "idempotent" in out
+        assert "read-only" not in out
+    if cmd != "classify":
+        assert "ENV:" in out
+        assert "(precedence: env > default)" in out
     if has_opts:
         opts_block = out.split("OPTIONS\n", 1)[1].split("\n\nEXAMPLES:", 1)[0]
-        for global_flag in ("--quiet", "--json", "--dry-run", "--force", "--help"):
+        for global_flag in ("--quiet", "--json", "--dry-run", "--force", "--help", "--help-json"):
             assert global_flag not in opts_block
+
+
+@pytest.mark.parametrize("cmd,_has_args,_has_opts", ALL_SUBCOMMANDS)
+def test_agy_accounts_subcommand_help_json_recursive(cmd, _has_args, _has_opts, capsys):
+    with pytest.raises(SystemExit) as exc:
+        agy_accounts.main([cmd, "--help-json"])
+    assert exc.value.code == 0
+    out = capsys.readouterr().out
+    assert not ANSI_RE.search(out)
+    data = json.loads(out)
+    assert data["name"] == cmd
+    assert data["prog"] == f"agy-guard accounts {cmd}"
+    if cmd in READ_ONLY_DATA_LEAVES:
+        assert data["output"]
+        assert "idempotent" not in data["safety"]
+    if cmd in IDEMPOTENT_MUTATING_LEAVES:
+        assert "idempotent" in data["safety"]
+        assert "read-only" not in data["safety"]
 
 
 @pytest.mark.parametrize("cmd,_has_args,_has_opts", ALL_SUBCOMMANDS)

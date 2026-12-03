@@ -1121,36 +1121,46 @@ def build_parser():
 
 _ACCOUNTS_TIP = "Tip: pass --help-full (or pipe) for full agent/man-page reference."
 
-_ROOT_GLOBAL_FLAGS = frozenset({"-h", "--help", "-q", "--quiet", "--json", "--dry-run", "--force"})
+_ROOT_GLOBAL_FLAGS = frozenset(
+    {"-h", "--help", "--help-json", "-q", "--quiet", "--json", "--dry-run", "--force"}
+)
 
 _SUBCOMMAND_HELP_META = {
     "list": {
         "safety": "read-only",
+        "output": "text table or JSON array of {name, email, state, active, reset_hint}",
+        "env": "AGY_GUARD_STATE_DIR",
         "constraints": None,
         "examples": ["agy-guard accounts list", "agy-guard accounts list --json"],
     },
     "current": {
         "safety": "read-only",
+        "output": "active account name or JSON {active}",
+        "env": "AGY_GUARD_STATE_DIR",
         "constraints": None,
         "examples": ["agy-guard accounts current", "agy-guard accounts current --json"],
     },
     "add": {
         "safety": "mutates-local",
+        "env": "AGY_GUARD_STATE_DIR, AGY_GUARD_GEMINI_DIR",
         "constraints": "fails with exit 2 if <name> already exists; reads live Secret Service",
         "examples": ["agy-guard accounts add main"],
     },
     "capture": {
-        "safety": "mutates-local",
+        "safety": "mutates-local, idempotent",
+        "env": "AGY_GUARD_STATE_DIR, AGY_GUARD_GEMINI_DIR",
         "constraints": "requires an active account whose email matches the live login",
         "examples": ["agy-guard accounts capture"],
     },
     "use": {
-        "safety": "mutates-local",
+        "safety": "mutates-local, idempotent",
+        "env": "AGY_GUARD_STATE_DIR, AGY_GUARD_GEMINI_DIR",
         "constraints": "30-min dwell unless --force; refuses while agy is running or rotation is halted (exit 5)",
         "examples": ["agy-guard accounts use next", "agy-guard accounts use work --force"],
     },
     "mark": {
-        "safety": "mutates-local",
+        "safety": "mutates-local, idempotent",
+        "env": "AGY_GUARD_STATE_DIR",
         "constraints": "state must be ok|exhausted|disabled; clearing halt_rotation requires ok --ack",
         "examples": [
             "agy-guard accounts mark main exhausted --until 2026-12-01T00:00:00Z",
@@ -1159,6 +1169,7 @@ _SUBCOMMAND_HELP_META = {
     },
     "remove": {
         "safety": "destructive",
+        "env": "AGY_GUARD_STATE_DIR, AGY_GUARD_GEMINI_DIR",
         "constraints": "cannot remove the active account; --purge requires live login to match",
         "examples": [
             "agy-guard accounts remove old-acct --dry-run",
@@ -1167,41 +1178,52 @@ _SUBCOMMAND_HELP_META = {
     },
     "verify": {
         "safety": "read-only",
+        "output": "status summary on stderr or JSON {status, problems, active}",
+        "env": "AGY_GUARD_STATE_DIR, AGY_GUARD_GEMINI_DIR, ANTIGRAVITY_PROXY",
         "constraints": "offline TCP check for proxy only (no egress probe)",
         "examples": ["agy-guard accounts verify --json"],
     },
     "backup": {
-        "safety": "mutates-local",
+        "safety": "mutates-local, idempotent",
+        "env": "AGY_GUARD_STATE_DIR",
         "constraints": "writes plaintext credentials (mode 0600); encrypt with age/gpg before storing",
         "examples": ["agy-guard accounts backup --out /tmp/accts.json --dry-run"],
     },
     "restore": {
-        "safety": "mutates-local",
+        "safety": "mutates-local, idempotent",
+        "env": "AGY_GUARD_STATE_DIR",
         "constraints": "overwrites matching snapshot entries in Secret Service and accounts.json",
         "examples": ["agy-guard accounts restore /tmp/accts.json --dry-run"],
     },
     "classify": {
         "safety": "read-only",
+        "output": "class name (ok|quota|auth|disabled_403) or JSON {class}",
         "constraints": "reads stdin unless --text is given; exits 4 for quota, 5 for disabled_403",
         "examples": ["agy-guard accounts classify --code 429 --text \"quota exceeded\" --json"],
     },
     "launch-decide": {
         "safety": "read-only",
+        "output": "JSON {action, target, reason}",
+        "env": "AGY_GUARD_STATE_DIR",
         "constraints": "--auto permits automatic switch only within dwell and 2/day cap",
         "examples": ["agy-guard accounts launch-decide --auto"],
     },
     "quota-hit": {
-        "safety": "mutates-local",
+        "safety": "mutates-local, idempotent",
+        "env": "AGY_GUARD_STATE_DIR",
         "constraints": "fails with exit 1 if no active account is set",
         "examples": ["agy-guard accounts quota-hit --reset-hint 2026-12-01T00:00:00Z"],
     },
     "disabled-hit": {
-        "safety": "mutates-local",
+        "safety": "mutates-local, idempotent",
+        "env": "AGY_GUARD_STATE_DIR",
         "constraints": "sets halt_rotation=true; clear with: accounts mark <name> ok --ack",
         "examples": ["agy-guard accounts disabled-hit"],
     },
     "prompt": {
         "safety": "read-only",
+        "output": "active account name (empty if none) on stdout",
+        "env": "AGY_GUARD_STATE_DIR",
         "constraints": None,
         "examples": ["agy-guard accounts prompt"],
     },
@@ -1227,8 +1249,8 @@ COMMANDS
 
 CONTRACT & GOTCHAS
   Secrets:     Stored in Secret Service {service: gemini, username: antigravity}; never printed to stdout.
-  Help mode:   Non-TTY=full; TTY=compact (--help-full, --help-compact, AGY_ACCOUNTS_HELP=full|compact).
-  Exit codes:  0=ok | 1=runtime | 2=usage | 3=secret-store/proxy | 4=account condition | 5=rotation halted
+  Help mode:   Non-TTY=full; TTY=compact (--help-full, --help-compact, --help-json, AGY_ACCOUNTS_HELP, CLI_HELP_MODE; precedence: flag > AGY_ACCOUNTS_HELP > CLI_HELP_MODE > TTY).
+  Exit codes:  0=ok | 1=runtime | 2=usage | 3=secret-store/proxy | 4=account condition (agy-guard accounts use next) | 5=rotation halted (agy-guard accounts mark <name> ok --ack)
 """
 
 
@@ -1249,7 +1271,7 @@ def _get_subparsers_map(parser):
     return {}
 
 
-def _render_subcommand_help_full(name, subparser):
+def _extract_subcommand_spec(name, subparser):
     pos_actions = [
         a for a in subparser._actions
         if not a.option_strings and not isinstance(a, argparse._SubParsersAction)
@@ -1267,7 +1289,11 @@ def _render_subcommand_help_full(name, subparser):
         usage_parts.append(token if a.required else f"[{token}]")
     for a in pos_actions:
         usage_parts.append(a.metavar or a.dest)
+    return pos_actions, opt_actions, " ".join(usage_parts)
 
+
+def _render_subcommand_help_full(name, subparser):
+    pos_actions, opt_actions, usage = _extract_subcommand_spec(name, subparser)
     meta = _SUBCOMMAND_HELP_META[name]
     safety_line = f"SAFETY: {meta['safety']}"
     if meta.get("constraints"):
@@ -1275,9 +1301,13 @@ def _render_subcommand_help_full(name, subparser):
 
     lines = [
         f"NAME: {subparser.prog} — {CMD_HELP[name]}",
-        f"USAGE: {' '.join(usage_parts)}",
+        f"USAGE: {usage}",
         safety_line,
     ]
+    if meta.get("output"):
+        lines.append(f"OUTPUT: {meta['output']}")
+    if meta.get("env"):
+        lines.append(f"ENV: {meta['env']} (precedence: env > default)")
     if pos_actions:
         lines.append("")
         lines.append("ARGUMENTS")
@@ -1302,10 +1332,65 @@ def _render_subcommand_help_full(name, subparser):
     return "\n".join(lines) + "\n"
 
 
+def _render_subcommand_help_json(name, subparser):
+    pos_actions, opt_actions, usage = _extract_subcommand_spec(name, subparser)
+    meta = _SUBCOMMAND_HELP_META[name]
+    payload = {
+        "name": name,
+        "prog": subparser.prog,
+        "summary": CMD_HELP[name],
+        "usage": usage,
+        "safety": [s.strip() for s in meta["safety"].split(",")],
+        "constraints": meta.get("constraints"),
+        "output": meta.get("output"),
+        "env": [e.strip() for e in meta["env"].split(",")] if meta.get("env") else [],
+        "arguments": [
+            {"name": a.metavar or a.dest, "help": a.help or ""}
+            for a in pos_actions
+        ],
+        "options": [
+            {
+                "flags": list(a.option_strings),
+                "metavar": (a.metavar or a.dest.upper()) if a.nargs != 0 else None,
+                "required": bool(a.required),
+                "help": a.help or "",
+            }
+            for a in opt_actions
+        ],
+        "examples": meta["examples"],
+    }
+    return json.dumps(payload) + "\n"
+
+
+def _render_root_help_json():
+    payload = {
+        "name": "agy-accounts",
+        "usage": "agy-guard accounts [OPTIONS] COMMAND [ARGS]...",
+        "global_flags": ["-q/--quiet", "--json", "--dry-run", "--force", "-h/--help"],
+        "subcommands": [
+            {
+                "name": name,
+                "summary": CMD_HELP[name],
+                "safety": [s.strip() for s in _SUBCOMMAND_HELP_META[name]["safety"].split(",")],
+            }
+            for name in CMD_HELP
+        ],
+        "exit_codes": {
+            "0": "ok",
+            "1": "runtime",
+            "2": "usage",
+            "3": "secret-store/proxy",
+            "4": "account condition (agy-guard accounts use next)",
+            "5": "rotation halted (agy-guard accounts mark <name> ok --ack)",
+        },
+    }
+    return json.dumps(payload) + "\n"
+
+
 def _handle_accounts_help(argv, parser):
     raw = sys.argv[1:] if argv is None else list(argv)
     head = raw[: raw.index("--")] if "--" in raw else raw
-    direct = {"--help-full": "full", "--help-compact": "compact"}
+    direct = {"--help-full": "full", "--help-compact": "compact", "--help-json": "json"}
     mods = {"--full": "full", "--compact": "compact", "--concise": "compact"}
     has_intent = any(t in ("-h", "--help") or t in direct for t in head)
     if not has_intent and raw:
@@ -1330,8 +1415,16 @@ def _handle_accounts_help(argv, parser):
             cleaned.append(tok)
     if not has_intent and raw:
         return raw
-    mode = _resolve_accounts_help_mode(explicit)
     subparsers_map = _get_subparsers_map(parser)
+    if explicit == "json":
+        if target:
+            if target not in subparsers_map:
+                parser.parse_args([target, "--help"])
+            sys.stdout.write(_render_subcommand_help_json(target, subparsers_map[target]))
+        else:
+            sys.stdout.write(_render_root_help_json())
+        raise SystemExit(0)
+    mode = _resolve_accounts_help_mode(explicit)
     if target:
         if target not in subparsers_map:
             parser.parse_args([target, "--help"])
