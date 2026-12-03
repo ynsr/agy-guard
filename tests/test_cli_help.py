@@ -45,7 +45,6 @@ def test_agy_guard_help_variants():
         ["--help", "--compact"],
         ["-h", "--concise"],
         ["--help", "--full"],
-        ["list", "-h"],
     ],
 )
 def test_agy_accounts_help_variants(argv, capsys):
@@ -62,3 +61,74 @@ def test_agy_accounts_help_variants(argv, capsys):
         assert not BOX_RE.search(out)
     if "--help-compact" in argv or "--compact" in argv or "--concise" in argv:
         assert "Tip: pass --help-full" in out
+
+
+ALL_SUBCOMMANDS = [
+    ("list", False, False),
+    ("current", False, False),
+    ("add", True, False),
+    ("capture", False, False),
+    ("use", True, False),
+    ("mark", True, True),
+    ("remove", True, True),
+    ("verify", False, False),
+    ("backup", False, True),
+    ("restore", True, False),
+    ("classify", False, True),
+    ("launch-decide", False, True),
+    ("quota-hit", False, True),
+    ("disabled-hit", False, False),
+    ("prompt", False, False),
+]
+
+
+@pytest.mark.parametrize("cmd,has_args,has_opts", ALL_SUBCOMMANDS)
+@pytest.mark.parametrize("flag", ["-h", "--help-full"])
+def test_agy_accounts_subcommand_help_full_recursive(cmd, has_args, has_opts, flag, capsys):
+    with pytest.raises(SystemExit) as exc:
+        agy_accounts.main([cmd, flag])
+    assert exc.value.code == 0
+    out = capsys.readouterr().out
+    markers = ["NAME:", "USAGE:", "SAFETY:", "EXAMPLES:"]
+    pos = [out.index(m) for m in markers]
+    assert pos == sorted(pos)
+    assert f"NAME: agy-guard accounts {cmd} —" in out
+    assert f"USAGE: agy-guard accounts {cmd}" in out
+    assert "| CONSTRAINTS: none" not in out
+    assert "EXIT CODES:" not in out
+    assert "Exit codes:" not in out
+    assert not ANSI_RE.search(out)
+    assert not BOX_RE.search(out)
+    assert ("ARGUMENTS\n" in out) is has_args
+    assert ("OPTIONS\n" in out) is has_opts
+    if has_opts:
+        opts_block = out.split("OPTIONS\n", 1)[1].split("\n\nEXAMPLES:", 1)[0]
+        for global_flag in ("--quiet", "--json", "--dry-run", "--force", "--help"):
+            assert global_flag not in opts_block
+
+
+@pytest.mark.parametrize("cmd,_has_args,_has_opts", ALL_SUBCOMMANDS)
+def test_agy_accounts_subcommand_help_compact_recursive(cmd, _has_args, _has_opts, capsys):
+    with pytest.raises(SystemExit) as exc:
+        agy_accounts.main([cmd, "--help-compact"])
+    assert exc.value.code == 0
+    out = capsys.readouterr().out
+    assert f"usage: agy-guard accounts {cmd}" in out
+    assert "Tip: pass --help-full (or pipe) for full agent/man-page reference." in out
+
+
+def test_agy_guard_help_passthrough(tmp_path):
+    stub = tmp_path / "stub-cli"
+    stub.write_text("#!/usr/bin/env bash\nprintf 'PASSTHROUGH:%s\\n' \"$*\"\n")
+    stub.chmod(0o755)
+    proxy = tmp_path / "fake-proxy.sh"
+    import os
+    env = os.environ.copy()
+    env["ANTIGRAVITY_CLI_BIN"] = str(stub)
+    env["AGY_GUARD_PROBE_URL"] = "http://127.0.0.1:1/nope"
+    # Verify -h/--help are never intercepted by guard's management dispatch
+    # (even when proxy check runs before exec, -h/--help must not print guard help).
+    for flag in ("-h", "--help"):
+        res = subprocess.run([str(AGY_GUARD), flag], env=env, capture_output=True, text=True, check=False)
+        assert "fail-closed proxy launcher" not in res.stdout
+        assert "NAME: agy-guard" not in res.stdout

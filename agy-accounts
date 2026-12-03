@@ -1088,28 +1088,124 @@ def build_parser():
         s.add_argument("--dry-run", action="store_true")
         s.add_argument("--force", action="store_true")
     sub._name_parser_map["list"]
-    sub._name_parser_map["add"].add_argument("name")
-    sub._name_parser_map["use"].add_argument("name")
+    sub._name_parser_map["add"].add_argument(
+        "name", help="account name to register")
+    sub._name_parser_map["use"].add_argument(
+        "name", help="target account name or 'next'")
     m = sub._name_parser_map["mark"]
-    m.add_argument("name")
-    m.add_argument("state")
-    m.add_argument("--until", default=None)
-    m.add_argument("--ack", action="store_true")
+    m.add_argument("name", help="account name")
+    m.add_argument("state", help="new state: ok|exhausted|disabled")
+    m.add_argument("--until", default=None, help="ISO8601 reset hint timestamp")
+    m.add_argument("--ack", action="store_true",
+                   help="clear halt_rotation when marking ok")
     r = sub._name_parser_map["remove"]
-    r.add_argument("name")
-    r.add_argument("--purge", action="store_true")
-    sub._name_parser_map["backup"].add_argument("--out", required=True)
-    sub._name_parser_map["restore"].add_argument("in_file", metavar="FILE")
+    r.add_argument("name", help="account name to remove")
+    r.add_argument("--purge", action="store_true",
+                   help="also delete matching live login files")
+    sub._name_parser_map["backup"].add_argument(
+        "--out", required=True, help="output bundle file path")
+    sub._name_parser_map["restore"].add_argument(
+        "in_file", metavar="FILE", help="backup bundle file path")
     c = sub._name_parser_map["classify"]
-    c.add_argument("--text", default=None)
-    c.add_argument("--code", type=int, default=0)
-    sub._name_parser_map["launch-decide"].add_argument("--auto",
-                                                       action="store_true")
-    sub._name_parser_map["quota-hit"].add_argument("--reset-hint", default=None)
+    c.add_argument("--text", default=None,
+                   help="error text to classify (default: read stdin)")
+    c.add_argument("--code", type=int, default=0,
+                   help="CLI exit code to classify")
+    sub._name_parser_map["launch-decide"].add_argument(
+        "--auto", action="store_true",
+        help="allow automatic switch within dwell and 2/day cap")
+    sub._name_parser_map["quota-hit"].add_argument(
+        "--reset-hint", default=None, help="ISO8601 reset hint timestamp")
     return p
 
 
 _ACCOUNTS_TIP = "Tip: pass --help-full (or pipe) for full agent/man-page reference."
+
+_ROOT_GLOBAL_FLAGS = frozenset({"-h", "--help", "-q", "--quiet", "--json", "--dry-run", "--force"})
+
+_SUBCOMMAND_HELP_META = {
+    "list": {
+        "safety": "read-only",
+        "constraints": None,
+        "examples": ["agy-guard accounts list", "agy-guard accounts list --json"],
+    },
+    "current": {
+        "safety": "read-only",
+        "constraints": None,
+        "examples": ["agy-guard accounts current", "agy-guard accounts current --json"],
+    },
+    "add": {
+        "safety": "mutates-local",
+        "constraints": "fails with exit 2 if <name> already exists; reads live Secret Service",
+        "examples": ["agy-guard accounts add main"],
+    },
+    "capture": {
+        "safety": "mutates-local",
+        "constraints": "requires an active account whose email matches the live login",
+        "examples": ["agy-guard accounts capture"],
+    },
+    "use": {
+        "safety": "mutates-local",
+        "constraints": "30-min dwell unless --force; refuses while agy is running or rotation is halted (exit 5)",
+        "examples": ["agy-guard accounts use next", "agy-guard accounts use work --force"],
+    },
+    "mark": {
+        "safety": "mutates-local",
+        "constraints": "state must be ok|exhausted|disabled; clearing halt_rotation requires ok --ack",
+        "examples": [
+            "agy-guard accounts mark main exhausted --until 2026-12-01T00:00:00Z",
+            "agy-guard accounts mark main ok --ack",
+        ],
+    },
+    "remove": {
+        "safety": "destructive",
+        "constraints": "cannot remove the active account; --purge requires live login to match",
+        "examples": [
+            "agy-guard accounts remove old-acct --dry-run",
+            "agy-guard accounts remove old-acct --purge",
+        ],
+    },
+    "verify": {
+        "safety": "read-only",
+        "constraints": "offline TCP check for proxy only (no egress probe)",
+        "examples": ["agy-guard accounts verify --json"],
+    },
+    "backup": {
+        "safety": "mutates-local",
+        "constraints": "writes plaintext credentials (mode 0600); encrypt with age/gpg before storing",
+        "examples": ["agy-guard accounts backup --out /tmp/accts.json --dry-run"],
+    },
+    "restore": {
+        "safety": "mutates-local",
+        "constraints": "overwrites matching snapshot entries in Secret Service and accounts.json",
+        "examples": ["agy-guard accounts restore /tmp/accts.json --dry-run"],
+    },
+    "classify": {
+        "safety": "read-only",
+        "constraints": "reads stdin unless --text is given; exits 4 for quota, 5 for disabled_403",
+        "examples": ["agy-guard accounts classify --code 429 --text \"quota exceeded\" --json"],
+    },
+    "launch-decide": {
+        "safety": "read-only",
+        "constraints": "--auto permits automatic switch only within dwell and 2/day cap",
+        "examples": ["agy-guard accounts launch-decide --auto"],
+    },
+    "quota-hit": {
+        "safety": "mutates-local",
+        "constraints": "fails with exit 1 if no active account is set",
+        "examples": ["agy-guard accounts quota-hit --reset-hint 2026-12-01T00:00:00Z"],
+    },
+    "disabled-hit": {
+        "safety": "mutates-local",
+        "constraints": "sets halt_rotation=true; clear with: accounts mark <name> ok --ack",
+        "examples": ["agy-guard accounts disabled-hit"],
+    },
+    "prompt": {
+        "safety": "read-only",
+        "constraints": None,
+        "examples": ["agy-guard accounts prompt"],
+    },
+}
 
 _ACCOUNTS_FULL_HELP = """NAME: agy-accounts — Multi-account snapshot store for agy-guard (stdlib only).
 USAGE: agy-guard accounts [OPTIONS] COMMAND [ARGS]...  (global: -q/--quiet, --json, --dry-run, -h/--help)
@@ -1146,6 +1242,66 @@ def _resolve_accounts_help_mode(explicit):
     return "compact" if sys.stdout.isatty() else "full"
 
 
+def _get_subparsers_map(parser):
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            return action._name_parser_map
+    return {}
+
+
+def _render_subcommand_help_full(name, subparser):
+    pos_actions = [
+        a for a in subparser._actions
+        if not a.option_strings and not isinstance(a, argparse._SubParsersAction)
+    ]
+    opt_actions = [
+        a for a in subparser._actions
+        if a.option_strings
+        and not isinstance(a, argparse._HelpAction)
+        and not (set(a.option_strings) & _ROOT_GLOBAL_FLAGS)
+    ]
+    usage_parts = [subparser.prog]
+    for a in opt_actions:
+        flag = a.option_strings[-1]
+        token = f"{flag} {a.metavar or a.dest.upper()}" if a.nargs != 0 else flag
+        usage_parts.append(token if a.required else f"[{token}]")
+    for a in pos_actions:
+        usage_parts.append(a.metavar or a.dest)
+
+    meta = _SUBCOMMAND_HELP_META[name]
+    safety_line = f"SAFETY: {meta['safety']}"
+    if meta.get("constraints"):
+        safety_line += f" | CONSTRAINTS: {meta['constraints']}"
+
+    lines = [
+        f"NAME: {subparser.prog} — {CMD_HELP[name]}",
+        f"USAGE: {' '.join(usage_parts)}",
+        safety_line,
+    ]
+    if pos_actions:
+        lines.append("")
+        lines.append("ARGUMENTS")
+        for a in pos_actions:
+            label = a.metavar or a.dest
+            lines.append(f"  {label:<14} {a.help or ''}".rstrip())
+    if opt_actions:
+        lines.append("")
+        lines.append("OPTIONS")
+        for a in opt_actions:
+            flags = "/".join(a.option_strings)
+            if a.nargs != 0:
+                flags = f"{flags} {a.metavar or a.dest.upper()}"
+            desc = a.help or ""
+            if a.required:
+                desc = f"{desc} (required)".strip()
+            lines.append(f"  {flags:<18} {desc}".rstrip())
+    lines.append("")
+    lines.append("EXAMPLES:")
+    for ex in meta["examples"]:
+        lines.append(f"  {ex}")
+    return "\n".join(lines) + "\n"
+
+
 def _handle_accounts_help(argv, parser):
     raw = sys.argv[1:] if argv is None else list(argv)
     head = raw[: raw.index("--")] if "--" in raw else raw
@@ -1174,11 +1330,20 @@ def _handle_accounts_help(argv, parser):
             cleaned.append(tok)
     if not has_intent and raw:
         return raw
-    if _resolve_accounts_help_mode(explicit) == "full" and not target:
+    mode = _resolve_accounts_help_mode(explicit)
+    subparsers_map = _get_subparsers_map(parser)
+    if target:
+        if target not in subparsers_map:
+            parser.parse_args([target, "--help"])
+        if mode == "full":
+            sys.stdout.write(_render_subcommand_help_full(target, subparsers_map[target]))
+            raise SystemExit(0)
+        subparsers_map[target].print_help()
+        sys.stdout.write(f"\n{_ACCOUNTS_TIP}\n")
+        raise SystemExit(0)
+    if mode == "full":
         sys.stdout.write(_ACCOUNTS_FULL_HELP)
         raise SystemExit(0)
-    if target:
-        parser.parse_args([target, "--help"])
     parser.print_help()
     sys.stdout.write(f"\n{_ACCOUNTS_TIP}\n")
     raise SystemExit(0)

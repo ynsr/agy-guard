@@ -99,9 +99,12 @@ only, idempotent installers, AGENTS.md + README per tool). Sibling tools:
 
 ## CLI Help Contract
 - `-h` / `--help` on `agy` / `agy-guard` remain pass-through to the real Antigravity CLI; guard help uses `--guard-help` / `--gh` (`--guard-help-full`, `--guard-help-compact`, `AGY_GUARD_HELP=full|compact`).
-- `agy-accounts` (`agy-guard accounts`) uses `-h` / `--help` (`--help-full`, `--help-compact`, `AGY_ACCOUNTS_HELP=full|compact`).
-- Strict `full` section order: `NAME:` + `USAGE:` → `WORKFLOWS` → `COMMANDS` (2–3 line dense blocks: `<cmd> [<safety>] — <summary>`, `req:/flags:/note:`, `ex:`) → `CONTRACT & GOTCHAS` (`Exit codes:`).
-- Any change adding/modifying commands, flags, workflows, or constraints MUST update `usage_full` in `agy-guard` / `_ACCOUNTS_FULL_HELP` in `agy-accounts` and pass `bats tests/guard.bats` + `pytest -q tests/test_cli_help.py`.
+- `agy-accounts` (`agy-guard accounts`) uses `-h` / `--help` (`--help-full`, `--help-compact`, `AGY_ACCOUNTS_HELP=full|compact`) recursively on both the root and all 15 subcommands.
+- Strict `full` section order:
+  - Root: `NAME:` + `USAGE:` → `WORKFLOWS` → `COMMANDS` (2–3 line dense blocks: `<cmd> [<safety>] — <summary>`, `req:/flags:/note:`, `ex:`) → `CONTRACT & GOTCHAS` (`Exit codes:`).
+  - `agy-accounts` leaves: `NAME:` + `USAGE:` → `SAFETY:` (with `| CONSTRAINTS: ...` only when non-empty; `| CONSTRAINTS: none` omitted) → `ARGUMENTS` / `OPTIONS` (auto-extracted from subparser, filtering `-h/--help` and root globals `-q/--quiet`, `--json`, `--dry-run`, `--force`) → `EXAMPLES:` (omitting duplicated root `EXIT CODES:`).
+- Compact mode (`--help-compact` / `--guard-help-compact`) ends with `Tip: pass --help-full (or pipe) for full agent/man-page reference.` (or `--guard-help-full`).
+- Any change adding/modifying commands, flags, workflows, or constraints MUST update `usage_full` in `agy-guard` / `_ACCOUNTS_FULL_HELP` + `_SUBCOMMAND_HELP_META` in `agy-accounts` and pass `bats tests/guard.bats` + `pytest -q tests/test_cli_help.py`.
 
 ## AI Rules Architecture
 - `.agents/rules/` is a flat directory of relative symlinks pointing to nested `AGENTS.md` files as single sources of truth (no duplicated rule content).
