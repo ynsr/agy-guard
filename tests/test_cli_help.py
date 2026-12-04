@@ -94,6 +94,28 @@ def test_agy_accounts_root_help_json(capsys):
     assert "4" in data["exit_codes"] and "5" in data["exit_codes"]
 
 
+def test_agy_accounts_root_full_lists_every_subcommand_individually(capsys):
+    """Root COMMANDS: one block per subparser with its own safety tags; no merged `a / b` entries."""
+    with pytest.raises(SystemExit) as exc:
+        agy_accounts.main(["--help-full"])
+    assert exc.value.code == 0
+    out = capsys.readouterr().out
+    section = out.split("\nCOMMANDS\n", 1)[1].split("\nCONTRACT & GOTCHAS", 1)[0]
+    assert not re.search(r"^  (?:\S+ )*[\w-]+ / [\w-]+", section, re.M), "merged multi-command entry"
+    names = list(agy_accounts._get_subparsers_map(agy_accounts.build_parser()))
+    assert len(names) == 15
+    for name in names:
+        safety = agy_accounts._SUBCOMMAND_HELP_META[name]["safety"]
+        assert re.search(rf"^  {re.escape(name)} \[{re.escape(safety)}\] — ", section, re.M), name
+
+
+def test_agy_accounts_version(capsys):
+    with pytest.raises(SystemExit) as exc:
+        agy_accounts.main(["--version"])
+    assert exc.value.code == 0
+    assert capsys.readouterr().out.startswith(f"agy-accounts {agy_accounts.VERSION}")
+
+
 READ_ONLY_DATA_LEAVES = {"list", "current", "verify", "classify", "launch-decide", "prompt"}
 IDEMPOTENT_MUTATING_LEAVES = {"capture", "use", "mark", "backup", "restore", "quota-hit", "disabled-hit"}
 

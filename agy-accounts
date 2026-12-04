@@ -1076,6 +1076,7 @@ def build_parser():
     p.add_argument("--json", action="store_true")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--force", action="store_true")
+    p.add_argument("--version", action="version", version=f"agy-accounts {VERSION}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     for name in ("list", "current", "add", "capture", "use", "mark",
@@ -1122,7 +1123,7 @@ def build_parser():
 _ACCOUNTS_TIP = "Tip: pass --help-full (or pipe) for full agent/man-page reference."
 
 _ROOT_GLOBAL_FLAGS = frozenset(
-    {"-h", "--help", "--help-json", "-q", "--quiet", "--json", "--dry-run", "--force"}
+    {"-h", "--help", "--help-json", "--version", "-q", "--quiet", "--json", "--dry-run", "--force"}
 )
 
 _SUBCOMMAND_HELP_META = {
@@ -1230,25 +1231,18 @@ _SUBCOMMAND_HELP_META = {
 }
 
 _ACCOUNTS_FULL_HELP = """NAME: agy-accounts — Multi-account snapshot store for agy-guard (stdlib only).
-USAGE: agy-guard accounts [OPTIONS] COMMAND [ARGS]...  (global: -q/--quiet, --json, --dry-run, -h/--help)
+USAGE: agy-guard accounts [OPTIONS] COMMAND [ARGS]...  (global: -q/--quiet, --json, --dry-run, --force, -h/--help)
 
 WORKFLOWS
   1. Inspect & Switch: agy-guard accounts list --json -> agy-guard accounts current --json -> agy-guard accounts use <name>
   2. Backup & Verify: agy-guard accounts add <name> -> agy-guard accounts backup --out backup.json --dry-run -> agy-guard accounts verify --json
 
 COMMANDS
-  list [read-only] — List saved account snapshots.
-    flags: --json, --quiet/-q | note: Reads local accounts.json metadata only (no secrets).
-    ex: agy-guard accounts list --json
-  current [read-only] — Show the currently active account.
-    flags: --json | note: Reads local state only.
-    ex: agy-guard accounts current --json
-  add / capture / use / mark / remove / verify / backup / restore / prompt [mutates-local, destructive] — Manage, rotate, verify, and backup account snapshots.
-    req: <name> or <file> (subcommand-dependent) | flags: --dry-run, --force, --purge, --until ISO8601, --json | note: Secrets live in Secret Service; metadata in ~/.local/state/agy-guard/accounts.json.
-    ex: agy-guard accounts verify --json ; agy-guard accounts remove old-acct --dry-run
+{commands}
 
 CONTRACT & GOTCHAS
   Secrets:     Stored in Secret Service {service: gemini, username: antigravity}; never printed to stdout.
+  Metadata:    ~/.local/state/agy-guard/accounts.json (override dir: AGY_GUARD_STATE_DIR); holds no secrets.
   Help mode:   Non-TTY=full; TTY=compact (--help-full, --help-compact, --help-json, AGY_ACCOUNTS_HELP, CLI_HELP_MODE; precedence: flag > AGY_ACCOUNTS_HELP > CLI_HELP_MODE > TTY).
   Exit codes:  0=ok | 1=runtime | 2=usage | 3=secret-store/proxy | 4=account condition (agy-guard accounts use next) | 5=rotation halted (agy-guard accounts mark <name> ok --ack)
 """
@@ -1290,6 +1284,31 @@ def _extract_subcommand_spec(name, subparser):
     for a in pos_actions:
         usage_parts.append(a.metavar or a.dest)
     return pos_actions, opt_actions, " ".join(usage_parts)
+
+
+def _render_root_commands(subparsers_map):
+    """One dense block per registered subparser (generated from _SUBCOMMAND_HELP_META; never hand-written)."""
+    lines = []
+    for name, subparser in subparsers_map.items():
+        meta = _SUBCOMMAND_HELP_META[name]
+        pos_actions, opt_actions, _usage = _extract_subcommand_spec(name, subparser)
+        req = " ".join(f"<{a.metavar or a.dest}>" for a in pos_actions)
+        flags = ", ".join(
+            "/".join(a.option_strings) + (f" {a.metavar or a.dest.upper()}" if a.nargs != 0 else "")
+            for a in opt_actions
+        )
+        props = " | ".join(
+            f"{k}: {v}" for k, v in (("req", req), ("flags", flags), ("note", meta.get("constraints"))) if v
+        )
+        lines.append(f"  {name} [{meta['safety']}] — {CMD_HELP[name]}")
+        if props:
+            lines.append(f"    {props}")
+        lines.append(f"    ex: {' ; '.join(meta['examples'])}")
+    return "\n".join(lines)
+
+
+def _render_root_help_full(parser):
+    return _ACCOUNTS_FULL_HELP.replace("{commands}", _render_root_commands(_get_subparsers_map(parser)))
 
 
 def _render_subcommand_help_full(name, subparser):
@@ -1435,7 +1454,7 @@ def _handle_accounts_help(argv, parser):
         sys.stdout.write(f"\n{_ACCOUNTS_TIP}\n")
         raise SystemExit(0)
     if mode == "full":
-        sys.stdout.write(_ACCOUNTS_FULL_HELP)
+        sys.stdout.write(_render_root_help_full(parser))
         raise SystemExit(0)
     parser.print_help()
     sys.stdout.write(f"\n{_ACCOUNTS_TIP}\n")
