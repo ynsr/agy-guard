@@ -274,16 +274,16 @@ PY
 }
 
 # ---------------------------------------------------------------- launcher
-@test "launcher marks quota exhausted (exit 4) without retry" {
+@test "launcher passes quota output through without marking or retrying" {
   STUB_MODE=quota run "$GUARD" models
-  [ "$status" -eq 4 ]
-  [[ "$output" == *"marked exhausted, not retried"* ]]
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"RESOURCE_EXHAUSTED"* ]]
 }
 
-@test "launcher halts rotation on 403 (exit 5)" {
+@test "launcher passes 403 output through without halting" {
   STUB_MODE=disabled run "$GUARD" models
-  [ "$status" -eq 5 ]
-  [[ "$output" == *"Rotation HALTED"* ]]
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Terms of Service"* ]]
 }
 
 @test "launcher passes 401 and random failures through unchanged" {
@@ -313,7 +313,7 @@ PY
   [ "$status" -eq 3 ]
 }
 
-@test "launcher assist halts without TTY on exhausted active, and strips --i-understand-tos-risk" {
+@test "launcher proceeds with exhausted active and forwards all flags verbatim" {
   keyring_setup
   make_login a@example.com A
   run "$HELPER" add a
@@ -321,19 +321,18 @@ PY
   make_login b@example.com B
   run "$HELPER" add b
   [ "$status" -eq 0 ]
-  # b is active; mark b exhausted while a is ok -> non-TTY launcher must exit 4
+  # b is active and exhausted, a is ok -> launcher still proceeds, no gating
   run "$HELPER" quota-hit --reset-hint 2999-01-01T00:00:00Z
   [ "$status" -eq 0 ]
   run "$GUARD" models
-  [ "$status" -eq 4 ]
-  [[ "$output" == *"not switching without a TTY"* ]]
-  # mark b ok and verify --i-understand-tos-risk is stripped before calling $REAL
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ARGS: models"* ]]
+  # manual switching still works via the helper
   run "$HELPER" mark b ok
   [ "$status" -eq 0 ]
   run "$GUARD" --i-understand-tos-risk models
   [ "$status" -eq 0 ]
-  [[ "$output" == *"ARGS: models"* ]]
-  [[ "$output" != *"--i-understand-tos-risk"* ]]
+  [[ "$output" == *"ARGS: --i-understand-tos-risk models"* ]]
 }
 
 @test "do_switch rolls back live files if write_live fails mid-switch" {

@@ -72,8 +72,11 @@ agy-guard -- restore        # force pass-through for a management name
 | 1 | runtime error (CLI binary missing, write failure) |
 | 2 | usage error (bad proxy URL, unknown option for a management command) |
 | 3 | proxy/precondition failure — refused to run without a working tunnel |
-| 4 | account condition — quota-exhausted, or nothing to switch to (never retried) |
-| 5 | account disabled (Terms of Service) — rotation halted, clear with `accounts mark <name> ok --ack` |
+
+The launcher never blocks, prompts, switches, or mutates state on
+quota-exhausted or disabled-account output — the CLI's output and exit code
+pass through untouched. Inspect and switch accounts manually with
+`agy-guard accounts ...` (e.g. `accounts list`, `accounts use <name>`).
 
 ## Commands
 
@@ -140,8 +143,8 @@ agy-guard start --endpoint URL --model ID -p "hi" # extra args go to the CLI
 Rules: unknown flags (`-p`, `--sandbox`, …) are forwarded to the CLI untouched
 (`--` still forces verbatim pass-through); a `settings.json` with
 `modelProvider` set is refused with exit 2 (gateway mode needs that key
-absent); Google-account assist and quota classification are skipped — the
-session never mutates account state.
+absent). Like the launcher, `start` never mutates account state — use
+`agy-guard accounts ...` manually.
 
 ## Tracing what the CLI dials
 
@@ -226,10 +229,9 @@ launcher logic drifted from this copy, a PATH entry shadowing `agy`, and
 ## Tests
 
 ```bash
-bats tests/guard.bats       # 33 tests, hermetic
-bats tests/accounts.bats    # 17 tests: classifier, isolated-keyring
-                            # add/switch/rollback/quota/403/backup + launcher assist/exits
-```
+bats tests/guard.bats       # 54 tests, hermetic
+bats tests/accounts.bats    # 18 tests: classifier, isolated-keyring
+                            # add/switch/rollback/quota/403/backup + launcher pass-through
 
 The suite uses a stub CLI and a stub HTTP proxy on loopback with a plain-HTTP
 probe URL (`AGY_GUARD_PROBE_URL`), so it needs no real network and never talks
@@ -261,9 +263,9 @@ install/link/uninstall idempotency.
   used to exit `78`; it is now `3` (network/precondition), per the repo
   convention.
 - Multi-account rules (see `docs/agy-accounts-discovery.md`): one account at a
-  time, never concurrent use; quota state comes only from errors the official
-  CLI itself emits — no quota-API polling or scraping; account B is added by a
+  time, never concurrent use; account B is added by a
   normal interactive `agy` login while A's snapshot is already stored (never
-  `/logout`, never revoking); auto-switching ships disabled and needs config
-  plus `--i-understand-tos-risk`; manual switching between your own paid
-  accounts is fine, automated cycling to dodge quota is a ToS violation.
+  `/logout`, never revoking); the launcher never auto-switches or mutates
+  account state — switching is always manual (`agy-guard accounts use <name>`);
+  manual switching between your own paid accounts is fine, automated cycling
+  to dodge quota is a ToS violation.
