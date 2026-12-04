@@ -48,6 +48,37 @@ def test_agy_guard_help_variants():
     assert len(data["commands"]) >= 7
 
 
+def test_agy_guard_one_block_per_command():
+    src = AGY_GUARD.read_text()
+    # Extract wrapper-owned subcommand dispatch arms (exclude --guard-* flags and -- pass-through)
+    dispatch_block = src.rsplit('  case "$cmd" in\n', 1)[1].split("  esac", 1)[0]
+    expected_cmds = []
+    for line in dispatch_block.splitlines():
+        m = re.match(r"^\s*([a-z0-9|_-]+)\)\s+", line)
+        if not m:
+            continue
+        arms = m.group(1).split("|")
+        for arm in arms:
+            if not arm.startswith("--") and arm not in ("guard-help", "guard-version"):
+                expected_cmds.append(arm)
+
+    res = subprocess.run([str(AGY_GUARD), "--guard-help-full"], capture_output=True, text=True, check=False)
+    assert res.returncode == 0, res.stderr
+    commands_section = res.stdout.split("\nCOMMANDS\n", 1)[1].split("\n\nCONTRACT & GOTCHAS", 1)[0]
+    header_lines = [ln for ln in commands_section.splitlines() if re.match(r"^  \S", ln)]
+    for ln in header_lines:
+        head = ln.split(" [", 1)[0].strip()
+        assert "/" not in head, f"merged command block forbidden: {ln}"
+
+    listed_cmds = [ln.split(" [", 1)[0].strip() for ln in header_lines]
+    assert listed_cmds == expected_cmds
+
+    help_json = subprocess.run([str(AGY_GUARD), "--guard-help-json"], capture_output=True, text=True, check=False)
+    assert help_json.returncode == 0
+    json_cmds = [c["name"] for c in json.loads(help_json.stdout)["commands"]]
+    assert json_cmds == expected_cmds
+
+
 @pytest.mark.parametrize(
     "argv",
     [

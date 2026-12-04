@@ -121,9 +121,12 @@ COMMANDS
   restore [mutates-local] — Rewrite ~/.local/bin/agy and strip shadowing installer PATH lines.
     flags: --dry-run, --quiet/-q | note: Preview with --dry-run; idempotent.
     ex: agy-guard restore --dry-run
-  verify / doctor [read-only] — Compare installed launcher, check PATH and shell profiles.
+  verify [read-only] — Compare installed launcher, check PATH and shell profiles.
     flags: --json, --quiet/-q | note: Non-zero if launcher missing, replaced, or shadowed.
     ex: agy-guard verify --json
+  doctor [read-only] — Alias of verify (cli-hub doctor envelope with --json).
+    flags: --json, --quiet/-q | note: Non-zero if launcher missing, replaced, or shadowed.
+    ex: agy-guard doctor --json
   status [read-only] — Run verify and print real CLI info via launcher (never raw binary).
     flags: --json, --quiet/-q | note: Requires working proxy to query real CLI version.
     ex: agy-guard status
