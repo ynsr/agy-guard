@@ -976,6 +976,16 @@ fi
 # ---------------------------------------------------------------- launcher
 [ -x "$REAL" ] || { err "CLI binary not found or not executable: $REAL"; exit 1; }
 assert_proxy_ok "$PROXY"
+CLI_ARGS=()
+for _a in "$@"; do
+  case "$_a" in
+    --i-understand-tos-risk)
+      err "agy-guard: warning: --i-understand-tos-risk is deprecated (automatic account switching is disabled) and will not be passed to the CLI"
+      ;;
+    *) CLI_ARGS+=("$_a") ;;
+  esac
+done
+set -- "${CLI_ARGS[@]}"
 
 # Always-on domain log: chain the CLI through a logging proxy that forwards
 # to $PROXY. Opt out with AGY_GUARD_TRACE=0 (logger bypassed; proxy gate

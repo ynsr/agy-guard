@@ -313,7 +313,7 @@ PY
   [ "$status" -eq 3 ]
 }
 
-@test "launcher proceeds with exhausted active and forwards all flags verbatim" {
+@test "launcher proceeds with exhausted active and strips deprecated tos-risk flag" {
   keyring_setup
   make_login a@example.com A
   run "$HELPER" add a
@@ -330,9 +330,12 @@ PY
   # manual switching still works via the helper
   run "$HELPER" mark b ok
   [ "$status" -eq 0 ]
+  # deprecated auto-switch flag is stripped (not forwarded) with a warning
   run "$GUARD" --i-understand-tos-risk models
   [ "$status" -eq 0 ]
-  [[ "$output" == *"ARGS: --i-understand-tos-risk models"* ]]
+  [[ "$output" == *"ARGS: models"* ]]
+  [[ "$output" != *"ARGS: --i-understand-tos-risk"* ]]
+  [[ "$output" == *"deprecated"* ]]
 }
 
 @test "do_switch rolls back live files if write_live fails mid-switch" {
