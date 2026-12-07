@@ -77,7 +77,7 @@ the real `~/.local/bin` — keep it that way (never hardcode `/home/bs` paths).
 | `AGY_GUARD_DOMAINS_LOG_MAX_BYTES` | `1048576` | domains-log rotation cap; `0` disables |
 | `AGY_GUARD_TRACE` | (on) | `0` bypasses the logging hop only, never the proxy gate |
 
-## Conformance notes (`cli-app-generator` / `verify-cli`)
+## Conformance notes (`building-cli-tools` / `verify-cli`)
 
 Accepted deviations, all consequences of being a pass-through launcher:
 
@@ -92,7 +92,7 @@ non-blocking on non-TTY, no ANSI (never colourised).
 
 ## Related
 
-Skill: `cli-app-generator` (repo conventions: exit codes 0/1/2/3, stdout = data
+Skill: `building-cli-tools` (repo conventions: exit codes 0/1/2/3, stdout = data
 only, idempotent installers, AGENTS.md + README per tool). Sibling tools:
 `tools/box-unwrap` (single-file script + install.sh), `tools/cli-hub`
 (registry/doctor that `install.sh` registers into).

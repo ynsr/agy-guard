@@ -253,7 +253,7 @@ install/link/uninstall idempotency.
   fresh run of the official installer — re-adds the PATH prepend that shadows
   the launcher; that is the case `restore` fixes, and `agy install --skip-path`
   avoids it in the first place.
-- The generated conformance gate (`cli-app-generator`'s `verify-cli`) reports
+- The generated conformance gate (`building-cli-tools`'s `verify-cli`) reports
   three deliberate deviations: `--help` does not document exit codes, an unknown
   subcommand is the CLI's error (not a JSON envelope), and there is no
   pick-gated command. All three follow from being a pass-through launcher rather
