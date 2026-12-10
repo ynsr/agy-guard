@@ -22,7 +22,7 @@ BOX_RE = re.compile(r"[╭╰│├└]")
 
 
 def test_agy_guard_help_variants():
-    for flag in ("--guard-help", "--gh", "--guard-help-full"):
+    for flag in ("--guard-help", "--gh"):
         res = subprocess.run([str(AGY_GUARD), flag], capture_output=True, text=True, check=False)
         assert res.returncode == 0, res.stderr
         assert len(res.stdout.splitlines()) <= 120
@@ -36,7 +36,7 @@ def test_agy_guard_help_variants():
 
     compact = subprocess.run([str(AGY_GUARD), "--guard-help-compact"], capture_output=True, text=True, check=False)
     assert compact.returncode == 0
-    assert "Tip: pass --guard-help-full" in compact.stdout
+    assert "Tip: pass --guard-help" in compact.stdout
 
     help_json = subprocess.run([str(AGY_GUARD), "--guard-help-json"], capture_output=True, text=True, check=False)
     assert help_json.returncode == 0, help_json.stderr
@@ -62,7 +62,7 @@ def test_agy_guard_one_block_per_command():
             if not arm.startswith("--") and arm not in ("guard-help", "guard-version"):
                 expected_cmds.append(arm)
 
-    res = subprocess.run([str(AGY_GUARD), "--guard-help-full"], capture_output=True, text=True, check=False)
+    res = subprocess.run([str(AGY_GUARD), "--guard-help"], capture_output=True, text=True, check=False)
     assert res.returncode == 0, res.stderr
     commands_section = res.stdout.split("\nCOMMANDS\n", 1)[1].split("\n\nCONTRACT & GOTCHAS", 1)[0]
     header_lines = [ln for ln in commands_section.splitlines() if re.match(r"^  \S", ln)]
@@ -84,8 +84,8 @@ def test_agy_guard_one_block_per_command():
     [
         ["-h"],
         ["--help"],
-        ["--help-full"],
         ["--help-compact"],
+        ["-hc"],
         ["--help", "--compact"],
         ["-h", "--concise"],
         ["--help", "--full"],
@@ -97,7 +97,8 @@ def test_agy_accounts_help_variants(argv, capsys):
     assert exc.value.code == 0
     out = capsys.readouterr().out
     assert out.strip()
-    if "--help-full" in argv or "--full" in argv:
+    is_compact = any(f in argv for f in ("--help-compact", "-hc", "--compact", "--concise"))
+    if not is_compact:
         assert len(out.splitlines()) <= 120
         assert len(out) <= 12000
         markers = ["NAME:", "USAGE:", "WORKFLOWS", "COMMANDS", "CONTRACT & GOTCHAS", "Exit codes:"]
@@ -109,8 +110,8 @@ def test_agy_accounts_help_variants(argv, capsys):
         assert "precedence:" in out
         assert not ANSI_RE.search(out)
         assert not BOX_RE.search(out)
-    if "--help-compact" in argv or "--compact" in argv or "--concise" in argv:
-        assert "Tip: pass --help-full" in out
+    else:
+        assert "Tip: pass --help" in out
 
 
 def test_agy_accounts_root_help_json(capsys):
@@ -128,7 +129,7 @@ def test_agy_accounts_root_help_json(capsys):
 def test_agy_accounts_root_full_lists_every_subcommand_individually(capsys):
     """Root COMMANDS: one block per subparser with its own safety tags; no merged `a / b` entries."""
     with pytest.raises(SystemExit) as exc:
-        agy_accounts.main(["--help-full"])
+        agy_accounts.main(["--help"])
     assert exc.value.code == 0
     out = capsys.readouterr().out
     section = out.split("\nCOMMANDS\n", 1)[1].split("\nCONTRACT & GOTCHAS", 1)[0]
@@ -171,7 +172,7 @@ ALL_SUBCOMMANDS = [
 
 
 @pytest.mark.parametrize("cmd,has_args,has_opts", ALL_SUBCOMMANDS)
-@pytest.mark.parametrize("flag", ["-h", "--help-full"])
+@pytest.mark.parametrize("flag", ["-h", "--help"])
 def test_agy_accounts_subcommand_help_full_recursive(cmd, has_args, has_opts, flag, capsys):
     with pytest.raises(SystemExit) as exc:
         agy_accounts.main([cmd, flag])
@@ -225,13 +226,14 @@ def test_agy_accounts_subcommand_help_json_recursive(cmd, _has_args, _has_opts, 
 
 
 @pytest.mark.parametrize("cmd,_has_args,_has_opts", ALL_SUBCOMMANDS)
-def test_agy_accounts_subcommand_help_compact_recursive(cmd, _has_args, _has_opts, capsys):
+@pytest.mark.parametrize("flag", ["--help-compact", "-hc"])
+def test_agy_accounts_subcommand_help_compact_recursive(cmd, _has_args, _has_opts, flag, capsys):
     with pytest.raises(SystemExit) as exc:
-        agy_accounts.main([cmd, "--help-compact"])
+        agy_accounts.main([cmd, flag])
     assert exc.value.code == 0
     out = capsys.readouterr().out
     assert f"usage: agy-guard accounts {cmd}" in out
-    assert "Tip: pass --help-full (or pipe) for full agent/man-page reference." in out
+    assert "Tip: pass --help (or -h) for full agent-friendly reference." in out
 
 
 def test_agy_guard_help_passthrough(tmp_path):

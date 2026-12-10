@@ -1120,10 +1120,10 @@ def build_parser():
     return p
 
 
-_ACCOUNTS_TIP = "Tip: pass --help-full (or pipe) for full agent/man-page reference."
+_ACCOUNTS_TIP = "Tip: pass --help (or -h) for full agent-friendly reference."
 
 _ROOT_GLOBAL_FLAGS = frozenset(
-    {"-h", "--help", "--help-json", "--version", "-q", "--quiet", "--json", "--dry-run", "--force"}
+    {"-h", "--help", "-hc", "--help-compact", "--help-json", "--version", "-q", "--quiet", "--json", "--dry-run", "--force"}
 )
 
 _SUBCOMMAND_HELP_META = {
@@ -1243,7 +1243,7 @@ COMMANDS
 CONTRACT & GOTCHAS
   Secrets:     Stored in Secret Service {service: gemini, username: antigravity}; never printed to stdout.
   Metadata:    ~/.local/state/agy-guard/accounts.json (override dir: AGY_GUARD_STATE_DIR); holds no secrets.
-  Help mode:   Non-TTY=full; TTY=compact (--help-full, --help-compact, --help-json, AGY_ACCOUNTS_HELP, CLI_HELP_MODE; precedence: flag > AGY_ACCOUNTS_HELP > CLI_HELP_MODE > TTY).
+  Help mode:   -h/--help=full (agent-friendly); -hc/--help-compact=compact (user-friendly) (--help-json, AGY_ACCOUNTS_HELP, CLI_HELP_MODE; precedence: flag > AGY_ACCOUNTS_HELP > CLI_HELP_MODE > full).
   Exit codes:  0=ok | 1=runtime | 2=usage | 3=secret-store/proxy | 4=account condition (agy-guard accounts use next) | 5=rotation halted (agy-guard accounts mark <name> ok --ack)
 """
 
@@ -1255,7 +1255,7 @@ def _resolve_accounts_help_mode(explicit):
         val = (os.environ.get(var) or "").strip().lower()
         if val in ("full", "compact"):
             return val
-    return "compact" if sys.stdout.isatty() else "full"
+    return "full"
 
 
 def _get_subparsers_map(parser):
@@ -1409,7 +1409,7 @@ def _render_root_help_json():
 def _handle_accounts_help(argv, parser):
     raw = sys.argv[1:] if argv is None else list(argv)
     head = raw[: raw.index("--")] if "--" in raw else raw
-    direct = {"--help-full": "full", "--help-compact": "compact", "--help-json": "json"}
+    direct = {"-hc": "compact", "--help-compact": "compact", "--help-json": "json"}
     mods = {"--full": "full", "--compact": "compact", "--concise": "compact"}
     has_intent = any(t in ("-h", "--help") or t in direct for t in head)
     if not has_intent and raw:

@@ -137,12 +137,12 @@ COMMANDS
     req: --endpoint URL --model ID (or --defaults) | flags: --api-key KEY, --defaults, -- cli args | note: Exports AGY_LLM_GATEWAY_* for child only.
     ex: agy-guard start --defaults -- -p "hello"
   accounts [read-only, mutates-local] — Multi-account snapshot store (delegates to agy-accounts).
-    req: <subcommand> | flags: --json, --dry-run, --force, --quiet/-q | note: Pass `agy-guard accounts --help-full` for details.
+    req: <subcommand> | flags: --json, --dry-run, --force, --quiet/-q | note: Pass `agy-guard accounts --help` for details.
     ex: agy-guard accounts list --json
 
 CONTRACT & GOTCHAS
   Pass-through: -h, --help, and --version on `agy` or `agy-guard` belong to the real CLI and are forwarded untouched.
-  Guard help:   Use --guard-help / --gh (--guard-help-full, --guard-help-compact, --guard-help-json, AGY_GUARD_HELP=full|compact).
+  Guard help:   Use --guard-help / --gh (agent-friendly full help) or --guard-help-compact (user-friendly compact help), --guard-help-json, AGY_GUARD_HELP=full|compact.
   Fail-closed:  Never falls back to direct connection; dead/missing proxy aborts with exit 3.
   Exit codes: 0 success | 1 runtime | 2 usage | 3 proxy/egress unreachable (check ANTIGRAVITY_PROXY). Quota/disabled output passes through with the CLI exit code; switch manually with `agy-guard accounts use <name>`.
 HELP
@@ -150,7 +150,7 @@ HELP
 
 guard_help_json() {
   cat <<'JSON'
-{"name":"agy-guard","usage":"agy-guard <command> [OPTIONS] [-- cli args] | agy <cli args>","help_flags":["--guard-help","--gh","--guard-help-full","--guard-help-compact","--guard-help-json"],"commands":[{"name":"restore","safety":["mutates-local","idempotent"],"summary":"Rewrite ~/.local/bin/agy and strip shadowing installer PATH lines.","flags":["--dry-run","--quiet","-q"]},{"name":"verify","safety":["read-only"],"summary":"Compare installed launcher, check PATH and shell profiles.","flags":["--json","--quiet","-q"]},{"name":"doctor","safety":["read-only"],"summary":"Alias of verify.","flags":["--json","--quiet","-q"]},{"name":"status","safety":["read-only"],"summary":"Run verify and print real CLI info via launcher.","flags":["--json","--quiet","-q"]},{"name":"trace","safety":["mutates-local"],"summary":"Run CLI through local logging proxy and write JSON domain summary.","flags":["--log","--summary","--upstream","--json"]},{"name":"start","safety":["invokes-harness"],"summary":"Launch one-shot session against OpenAI-compatible gateway endpoint.","flags":["--endpoint","--model","--api-key","--defaults"]},{"name":"accounts","safety":["read-only","mutates-local"],"summary":"Multi-account snapshot store (delegates to agy-accounts).","flags":["--json","--dry-run","--force","--quiet","-q"]}],"env":["ANTIGRAVITY_PROXY","ANTIGRAVITY_CLI_BIN","AGY_GUARD_PROBE_URL","AGY_GUARD_HELP","AGY_GUARD_TRACE","AGY_GUARD_DOMAINS_LOG","AGY_GUARD_LAUNCH_LOG"],"exit_codes":{"0":"success","1":"runtime","2":"usage","3":"proxy/egress unreachable (check ANTIGRAVITY_PROXY)"}}
+{"name":"agy-guard","usage":"agy-guard <command> [OPTIONS] [-- cli args] | agy <cli args>","help_flags":["--guard-help","--gh","--guard-help-compact","--guard-help-json"],"commands":[{"name":"restore","safety":["mutates-local","idempotent"],"summary":"Rewrite ~/.local/bin/agy and strip shadowing installer PATH lines.","flags":["--dry-run","--quiet","-q"]},{"name":"verify","safety":["read-only"],"summary":"Compare installed launcher, check PATH and shell profiles.","flags":["--json","--quiet","-q"]},{"name":"doctor","safety":["read-only"],"summary":"Alias of verify.","flags":["--json","--quiet","-q"]},{"name":"status","safety":["read-only"],"summary":"Run verify and print real CLI info via launcher.","flags":["--json","--quiet","-q"]},{"name":"trace","safety":["mutates-local"],"summary":"Run CLI through local logging proxy and write JSON domain summary.","flags":["--log","--summary","--upstream","--json"]},{"name":"start","safety":["invokes-harness"],"summary":"Launch one-shot session against OpenAI-compatible gateway endpoint.","flags":["--endpoint","--model","--api-key","--defaults"]},{"name":"accounts","safety":["read-only","mutates-local"],"summary":"Multi-account snapshot store (delegates to agy-accounts).","flags":["--json","--dry-run","--force","--quiet","-q"]}],"env":["ANTIGRAVITY_PROXY","ANTIGRAVITY_CLI_BIN","AGY_GUARD_PROBE_URL","AGY_GUARD_HELP","AGY_GUARD_TRACE","AGY_GUARD_DOMAINS_LOG","AGY_GUARD_LAUNCH_LOG"],"exit_codes":{"0":"success","1":"runtime","2":"usage","3":"proxy/egress unreachable (check ANTIGRAVITY_PROXY)"}}
 JSON
 }
 
@@ -168,14 +168,14 @@ guard_help() {
     local env_val="${AGY_GUARD_HELP:-${CLI_HELP_MODE:-}}"
     case "$env_val" in
       full|compact) mode="$env_val" ;;
-      *) [ -t 1 ] && mode="compact" || mode="full" ;;
+      *) mode="full" ;;
     esac
   fi
   if [ "$mode" = "full" ]; then
     usage_full
   else
     usage
-    printf '\nTip: pass --guard-help-full (or pipe) for full agent/man-page reference.\n'
+    printf '\nTip: pass --guard-help (or --gh) for full agent-friendly reference.\n'
   fi
 }
 
@@ -919,7 +919,7 @@ if [ "$NAME" = "agy-guard" ]; then
   done
   cmd="${1:-}"
   case "$cmd" in
-    restore|verify|status|doctor|trace|start|accounts|--guard-help|--guard-help-full|--guard-help-compact|--guard-help-json|--gh|guard-help|--guard-version|--gv|guard-version|--)
+    restore|verify|status|doctor|trace|start|accounts|--guard-help|--guard-help-compact|--guard-help-json|--gh|guard-help|--guard-version|--gv|guard-version|--)
       shift || true
       ;;
   esac
@@ -968,7 +968,6 @@ if [ "$NAME" = "agy-guard" ]; then
     start) do_start "$@"; exit $? ;;
     accounts) do_accounts "$@"; exit $? ;;
     --guard-help|--gh|guard-help) guard_help "" "$@"; exit 0 ;;
-    --guard-help-full) guard_help "full" "$@"; exit 0 ;;
     --guard-help-compact) guard_help "compact" "$@"; exit 0 ;;
     --guard-help-json) guard_help_json; exit 0 ;;
     --guard-version|--gv|guard-version) printf 'agy-guard %s\n' "$GUARD_VERSION"; exit 0 ;;
